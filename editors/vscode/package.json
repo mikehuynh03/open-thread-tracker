@@ -1,0 +1,14 @@
+{
+  "name": "open-thread-tracker",
+  "displayName": "Open Thread Tracker",
+  "description": "Lets the Open Thread Tracker Mac app show the terminal a Claude Code session runs in.",
+  "version": "1.0.0",
+  "publisher": "open-thread-tracker",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "extensionKind": ["ui"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": true }
+}

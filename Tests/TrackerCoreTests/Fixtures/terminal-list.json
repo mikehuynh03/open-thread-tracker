@@ -1,0 +1,155 @@
+{
+ "id": "1",
+ "ok": true,
+ "result": {
+  "terminals": [
+   {
+    "handle": "term_1",
+    "ptyId": "p",
+    "worktreeId": "aaaa0001::/Users/sample/Work/garden",
+    "worktreePath": "/Users/sample/Work/garden",
+    "tabId": "tab-1",
+    "leafId": "leaf-1",
+    "title": "spinner",
+    "connected": true,
+    "preview": ""
+   },
+   {
+    "handle": "term_2",
+    "ptyId": "p",
+    "worktreeId": "aaaa0001::/Users/sample/Work/garden",
+    "worktreePath": "/Users/sample/Work/garden",
+    "tabId": "tab-1",
+    "leafId": "leaf-2",
+    "title": "spinner",
+    "connected": true,
+    "preview": ""
+   },
+   {
+    "handle": "term_3",
+    "ptyId": "p",
+    "worktreeId": "aaaa0001::/Users/sample/Work/garden",
+    "worktreePath": "/Users/sample/Work/garden",
+    "tabId": "tab-2",
+    "leafId": "leaf-3",
+    "title": "spinner",
+    "connected": true,
+    "preview": ""
+   },
+   {
+    "handle": "term_4",
+    "ptyId": "p",
+    "worktreeId": "folder:bbbb0002",
+    "worktreePath": "/Users/sample/Work",
+    "tabId": "tab-3",
+    "leafId": "leaf-4",
+    "title": null,
+    "connected": true,
+    "preview": ""
+   },
+   {
+    "handle": "term_5",
+    "ptyId": "p",
+    "worktreeId": "aaaa0001::/Users/sample/Work/garden/.claude/worktrees/pond",
+    "worktreePath": "/Users/sample/Work/garden/.claude/worktrees/pond",
+    "tabId": "tab-5",
+    "leafId": "leaf-5",
+    "title": "x",
+    "connected": true,
+    "preview": ""
+   }
+  ],
+  "visualLayouts": [
+   {
+    "worktreeId": "aaaa0001::/Users/sample/Work/garden",
+    "worktreePath": "/Users/sample/Work/garden",
+    "root": {
+     "type": "split",
+     "direction": "horizontal",
+     "first": {
+      "type": "group",
+      "groupId": "g1",
+      "activeTabId": "tab-1",
+      "tabs": [
+       {
+        "tabId": "tab-1",
+        "title": "herb-bed-2 build",
+        "activeLeafId": "leaf-1",
+        "panes": {
+         "type": "pane-split",
+         "direction": "vertical",
+         "first": {
+          "type": "terminal",
+          "handle": "term_1",
+          "tabId": "tab-1",
+          "leafId": "leaf-1",
+          "title": "x",
+          "connected": true,
+          "active": true
+         },
+         "second": {
+          "type": "terminal",
+          "handle": "term_2",
+          "tabId": "tab-1",
+          "leafId": "leaf-2",
+          "title": "x",
+          "connected": true,
+          "active": false
+         }
+        }
+       }
+      ]
+     },
+     "second": {
+      "type": "group",
+      "groupId": "g2",
+      "activeTabId": "tab-0",
+      "tabs": [
+       {
+        "tabId": "tab-2",
+        "title": "herb-bed-1",
+        "activeLeafId": "leaf-3",
+        "panes": {
+         "type": "terminal",
+         "handle": "term_3",
+         "tabId": "tab-2",
+         "leafId": "leaf-3",
+         "title": "x",
+         "connected": true,
+         "active": true
+        }
+       }
+      ]
+     }
+    }
+   },
+   {
+    "worktreeId": "folder:bbbb0002",
+    "worktreePath": "/Users/sample/Work",
+    "root": {
+     "type": "group",
+     "groupId": null,
+     "activeTabId": "tab-3",
+     "tabs": [
+      {
+       "tabId": "tab-3",
+       "title": null,
+       "activeLeafId": "leaf-4",
+       "panes": {
+        "type": "terminal",
+        "handle": "term_4",
+        "tabId": "tab-3",
+        "leafId": "leaf-4",
+        "title": "x",
+        "connected": true,
+        "active": true
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "totalCount": 5,
+  "truncated": false
+ }
+}

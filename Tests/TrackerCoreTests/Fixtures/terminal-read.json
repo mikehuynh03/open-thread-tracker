@@ -1,0 +1,23 @@
+{
+ "id": "1",
+ "ok": true,
+ "result": {
+  "terminal": {
+   "handle": "term_1",
+   "status": "running",
+   "tail": [
+    "Bed is ready",
+    "❯ "
+   ],
+   "tailRows": [
+    {
+     "wrapped": false
+    }
+   ],
+   "truncated": false,
+   "nextCursor": "1",
+   "source": "screen",
+   "draft": "half typed"
+  }
+ }
+}

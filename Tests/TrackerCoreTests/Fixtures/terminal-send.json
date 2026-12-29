@@ -1,0 +1,20 @@
+{
+ "id": "1",
+ "ok": true,
+ "result": {
+  "send": {
+   "handle": "term_1",
+   "accepted": true,
+   "bytesWritten": 8,
+   "prompt": {
+    "requestId": "q",
+    "stages": [
+     "input_accepted",
+     "turn_started"
+    ],
+    "provider": "claude",
+    "observation": "supported"
+   }
+  }
+ }
+}

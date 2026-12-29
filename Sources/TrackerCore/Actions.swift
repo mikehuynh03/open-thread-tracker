@@ -1,0 +1,490 @@
+import Foundation
+
+public enum ActionError: Error, Equatable {
+    case busy, moved, askChanged, promptNotEmpty, notReady, nothingToSend, notConfirmed, folderGone, noWorkspace, changed, unchecked, closedAlready, pageNotOpened, outOfSight, copied, copyFailed, unknownApp, notShown, unreadable, orca(String)
+
+    /// What the row says about it.
+    public var message: String {
+        switch self {
+        case .busy: "Still busy with the last one."
+        case .moved: "That session moved. Open it to check."
+        case .askChanged: "The question changed. Open it to check."
+        case .promptNotEmpty: "Something is typed there already. Open it to check."
+        case .notReady: "It can't take an answer right now."
+        case .nothingToSend: "There is nothing to send."
+        case .notConfirmed: "Not sure it worked. Check the terminal."
+        case .folderGone: "Its folder is gone"
+        case .noWorkspace: "Orca has no workspace for it"
+        case .changed: "Something new happened there. Open it to check."
+        case .unchecked: "Couldn't check it, so it stays."
+        case .closedAlready: "Its tab had closed already."
+        case .pageNotOpened: "The page didn't open."
+        case .outOfSight: "Orca is on another Space. Go there once, then try again."
+        case .copied: "Its command is copied. Paste it in a terminal."
+        case .copyFailed: "Couldn't copy the command."
+        case .unknownApp: "Can't tell which app it runs in."
+        case .notShown: "Its app didn't open."
+        case .unreadable: "Can't read Claude."
+        case .orca: "Orca couldn't do that."
+        }
+    }
+}
+
+/// Sessions on their way out, and the way back.
+public struct UndoToken: Sendable {
+    public let ids: [String]
+    /// When he tapped.
+    let at: Date
+    /// What went wrong, by session, once the delete is over. Nothing went wrong when he undid it in time.
+    public let end: Task<[String: ActionError], Never>
+
+    public init(ids: [String], at: Date, end: Task<[String: ActionError], Never>) {
+        self.ids = ids
+        self.at = at
+        self.end = end
+    }
+}
+
+/// Lets one action through at a time. Only actions that can recheck their target may wait.
+public actor ActionGate {
+    private var isHeld = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private let onHold: @Sendable (Bool) -> Void
+
+    /// `onHold` hears true before an action starts and false once the next one may.
+    public init(onHold: @escaping @Sendable (Bool) -> Void = { _ in }) {
+        self.onHold = onHold
+    }
+
+    public func run<T: Sendable>(_ work: @Sendable () async throws -> T) async -> Result<T, ActionError> {
+        if isHeld { return .failure(.busy) }
+        return await hold(work)
+    }
+
+    /// Waits for its turn. Only for work that checks everything again by itself.
+    public func runInTurn<T: Sendable>(_ work: @Sendable () async throws -> T) async -> Result<T, ActionError> {
+        while isHeld { await withCheckedContinuation { waiting.append($0) } }
+        return await hold(work)
+    }
+
+    private func hold<T: Sendable>(_ work: @Sendable () async throws -> T) async -> Result<T, ActionError> {
+        isHeld = true
+        onHold(true)
+        defer {
+            isHeld = false
+            onHold(false)
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+        do {
+            return .success(try await work())
+        } catch let error as ActionError {
+            return .failure(error)
+        } catch LiveSessionsError.noOrca {
+            return .failure(.orca("not running"))
+        } catch OrcaError.refused(let code), OrcaError.unsent(let code) {
+            return .failure(.orca(code))
+        } catch {
+            return .failure(.orca("\(error)"))
+        }
+    }
+}
+
+/// What he does to a session from the row. It waits for Orca on a queue of its own, like `Refresher`.
+public actor Actions {
+    private let queue = DispatchSerialQueue(label: "io.github.mikehuynh03.open-thread-tracker.actions")
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    private let gate: ActionGate
+    private let orca: any Orca
+    private let hasOrca: @Sendable () -> Bool
+    private let others: any OtherApps
+    private let claude: URL
+    private let t3: T3Threads
+    private let memory: Memory
+    private let process: @Sendable (Int32) throws -> ClaudeProcess?
+    private let thread: @Sendable (String) -> SessionThread?
+    private let transcripts: @Sendable (String) -> [URL]
+    private let raiseOrca: @Sendable () async throws -> Void
+    private let page: @Sendable (String) -> String?
+    private let address: @Sendable (String) throws -> String
+    private let limits: (run: Double, show: Double)
+    private let undoTime: any Clock<Duration>
+    private let clock: @Sendable () -> Date
+    /// When each session was started that wasn't seen running. It may still be starting, and a second Claude would write to the same transcript.
+    private var unconfirmed: [String: Date] = [:]
+    /// The last answer sent to each session. Claude's files can take a moment to show it.
+    private var answered: [String: (askID: String, at: Date, isConfirmed: Bool)] = [:]
+
+    /// `thread` gives the thread of a session as the row shows it, and `transcripts` where its transcript is, if that is known. `raiseOrca` brings Orca in front of the other apps, which its own command doesn't.
+    /// `page` gives the file of a session's Lavish page, and `address` where that is served.
+    /// `hasOrca` says whether Orca runs. `others` reaches the sessions in every other app.
+    /// `limits` says how many seconds a session gets to run, and then to be on show, or to go.
+    /// `undoTime` counts the 8 seconds of a delete. While the Mac sleeps it stands still, so Undo is there when he is back.
+    public init(orca: any Orca, hasOrca: @escaping @Sendable () -> Bool = { true }, others: any OtherApps, claude: URL, t3: T3Threads, memory: Memory, process: @escaping @Sendable (Int32) throws -> ClaudeProcess?,
+                thread: @escaping @Sendable (String) -> SessionThread?, transcripts: @escaping @Sendable (String) -> [URL] = { _ in [] },
+                raiseOrca: @escaping @Sendable () async throws -> Void,
+                page: @escaping @Sendable (String) -> String?, address: @escaping @Sendable (String) throws -> String = { try lavishAddress(of: $0) },
+                onHold: @escaping @Sendable (Bool) -> Void = { _ in }, limits: (run: Double, show: Double) = (10, 3),
+                undoTime: any Clock<Duration> = SuspendingClock(), clock: @escaping @Sendable () -> Date = { .now }) {
+        gate = ActionGate(onHold: onHold)
+        self.orca = orca
+        self.hasOrca = hasOrca
+        self.others = others
+        self.claude = claude
+        self.t3 = t3
+        self.memory = memory
+        self.process = process
+        self.thread = thread
+        self.transcripts = transcripts
+        self.raiseOrca = raiseOrca
+        self.page = page
+        self.address = address
+        self.limits = limits
+        self.undoTime = undoTime
+        self.clock = clock
+    }
+
+    /// Goes to the session's tab, or resumes a closed session in a new one. `withPage` shows the Lavish page of an open one beside it.
+    public nonisolated func open(_ sessionID: String, withPage: Bool = false, reopen: Bool = true) async -> ActionError? {
+        // Looked up at the tap. A pass that ends while this runs doesn't change what he tapped.
+        let thread = thread(sessionID), page = withPage ? page(sessionID) : nil
+        let result = await gate.run {
+            guard let thread, let tapped = thread.sessions.first(where: { $0.facts.sessionID == sessionID }) else { throw ActionError.moved }
+            guard reopen || tapped.live != nil else { throw ActionError.changed }
+            try await self.open(tapped, in: thread, withPage: withPage, page: page)
+        }
+        if case .failure(let error) = result { return error }
+        return nil
+    }
+
+    private func open(_ tapped: Session, in thread: SessionThread, withPage: Bool, page: String?) async throws {
+        let id = tapped.facts.sessionID
+        let (live, worktrees, inT3) = try readAgain(tapped)
+        // Orca can take seconds to answer. T3 may have taken or deleted the session meanwhile.
+        if live?.otherApp?.link?.scheme == "t3code" || live == nil && tapped.live == nil {
+            let isT3s = inT3 != nil || tapped.facts.isInT3
+            guard let threads = t3.current() ?? (isT3s ? nil : [:]) else { throw ActionError.unchecked }
+            if let thread = threads[id] {
+                return try await show(tapped, at: OtherApp(app: nil, link: thread.link), withPage: withPage, page: page)
+            }
+            guard !isT3s else { throw ActionError.moved }
+        }
+        var isPageOpen = false
+        // Kept for the end: the session and its page can be there all the same.
+        var notRaised: (any Error)?
+        if let place = live?.otherApp { return try await show(tapped, at: place, withPage: withPage, page: page) }
+        if let pane = live?.orca {
+            try orca.show(pane.terminal)
+            // Lavish can take a while to start and to load a page. He waits for it in Orca, not in the app he was in.
+            do { try await raiseOrca() } catch { notRaised = error }
+            if withPage {
+                let asked = clock()
+                let address = page.flatMap { try? address($0) }
+                // By now the session can be elsewhere, and so can he. Then the page would pull him back.
+                let now = try? readAgain(tapped).live
+                let hasLeft = clock().timeIntervalSince(asked) > limits.show && now?.isFront == false
+                if let now, !hasLeft {
+                    isPageOpen = now.orca.flatMap { try? showPage(address, in: $0.worktreeID) } != nil
+                    // Once more, so the keyboard ends in the session.
+                    if let pane = try? readAgain(tapped).live?.orca { try? orca.show(pane.terminal) }
+                }
+            }
+        } else {
+            // Its button said Open, and a reopen costs more. The next pass offers that.
+            guard tapped.live == nil else { throw ActionError.changed }
+            if mayBeStarting(id) { throw ActionError.notConfirmed }
+            let saved = try memory.change()
+            if saved.app[id] != nil || saved.worktree[id] == nil || !hasOrca() { return try await resume(tapped, in: saved.app[id]) }
+            let worktree = try worktreeToReopen(tapped.facts, among: worktrees, last: saved.worktree[id])
+            do {
+                _ = try orca.create(worktree: worktree.id, command: "cd \(quoted(tapped.facts.cwd)) && claude --resume \(quoted(id))",
+                                    title: saved.tabName[id] ?? thread.name)
+            } catch where mayHaveWorked(error) {}
+            unconfirmed[id] = clock()
+            do { try await raiseOrca() } catch { notRaised = error }
+        }
+        guard try await wait(limits.run, for: tapped, until: { _ in true }) else { throw ActionError.notConfirmed }
+        unconfirmed[id] = nil
+        // Orca names the tab before it for a moment longer, and a pass would take that one as seen.
+        _ = try await wait(limits.show, for: tapped, until: \.isFront)
+        if let notRaised { throw notRaised }
+        if withPage, !isPageOpen { throw ActionError.pageNotOpened }
+    }
+
+    private func show(_ tapped: Session, at place: OtherApp, withPage: Bool, page: String?) async throws {
+        guard place.app != nil || place.link != nil else { throw ActionError.unknownApp }
+        unconfirmed[tapped.facts.sessionID] = nil
+        let folder = place.folder.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? tapped.facts.cwd
+        do { try await others.show(place, folder: folder) } catch { throw ActionError.notShown }
+        // Only Orca says which tab is on show. Here this is the one time it is known that he saw it.
+        try memory.change { $0.seenAt[tapped.facts.sessionID] = max(clock(), tapped.facts.lastMessageAt.addingTimeInterval(0.001)) }
+        guard withPage else { return }
+        guard let address = page.flatMap({ try? address($0) }), (try? await others.browse(address)) != nil else { throw ActionError.pageNotOpened }
+    }
+
+    private func resume(_ tapped: Session, in app: String?) async throws {
+        let id = tapped.facts.sessionID
+        try checkFolder(tapped.facts)
+        let command = "cd \(quoted(tapped.facts.cwd)) && claude --resume \(quoted(id))"
+        let started: Bool
+        do {
+            started = try await others.resume(id, command: command, folder: tapped.facts.cwd, in: app.map { URL(filePath: $0, directoryHint: .isDirectory) })
+        } catch ActionError.copyFailed {
+            throw ActionError.copyFailed
+        } catch {
+            unconfirmed[id] = clock()
+            throw error as? ActionError ?? .notConfirmed
+        }
+        guard started else { throw ActionError.copied }
+        unconfirmed[id] = clock()
+        guard try await wait(limits.run, for: tapped, until: { _ in true }) else { throw ActionError.notConfirmed }
+        unconfirmed[id] = nil
+    }
+
+    /// The session has to be on show: Orca opens a new page on a side that isn't active.
+    private func showPage(_ address: String?, in worktree: String) throws {
+        guard let address else { throw ActionError.pageNotOpened }
+        func tab() throws -> OrcaBrowserTab? {
+            try orca.browserTabs().first { $0.worktreeID == worktree && $0.url.hasPrefix(address) }
+        }
+        if let tab = try tab() { return try orca.show(browserTab: tab.id, in: worktree) }
+        do { try orca.createBrowserTab(address, in: worktree) } catch where mayHaveWorked(error) {
+            guard try tab() != nil else { throw error }
+        }
+    }
+
+    private func mayBeStarting(_ id: String) -> Bool {
+        let now = clock()
+        unconfirmed = unconfirmed.filter { now.timeIntervalSince($0.value) < 60 }
+        return unconfirmed[id] != nil
+    }
+
+    /// Sends `text` to the session as his next message. `askID` is the reply he was looking at, or empty when there was none:
+    /// once there is a newer one, or he has written there himself, nothing is sent.
+    public nonisolated func answer(_ sessionID: String, askID: String, text: String) async -> ActionError? {
+        let tapped = thread(sessionID)?.sessions.first { $0.facts.sessionID == sessionID }
+        let result = await gate.runInTurn {
+            guard let tapped else { throw ActionError.moved }
+            try await self.answer(tapped, askID: askID, text: oneLine(text))
+        }
+        if case .failure(let error) = result { return error }
+        return nil
+    }
+
+    // Without an `await`, so nothing of ours can come between the last check and the send.
+    private func answer(_ tapped: Session, askID: String, text: String) throws {
+        let id = tapped.facts.sessionID
+        guard !text.isEmpty else { throw ActionError.nothingToSend }
+        let cutoff = clock().addingTimeInterval(-60)
+        answered = answered.filter { $0.value.at > cutoff }
+        if let last = answered[id], last.askID == askID { throw last.isConfirmed ? ActionError.askChanged : .notConfirmed }
+
+        guard let live = try readAgain(tapped).live else { throw ActionError.moved }
+        // Only Orca shows what stands in the prompt. Anywhere else the text could end up behind words of his.
+        guard let pane = live.orca, let old = tapped.live?.orca else { throw ActionError.notReady }
+        guard leaf(pane.paneKey) == leaf(old.paneKey) else { throw ActionError.moved }
+        guard live.isStatusKnown, live.status == .idle || live.status == .shell else { throw ActionError.notReady }
+        guard try readTranscript(of: id).openReply?.id ?? "" == askID else { throw ActionError.askChanged }
+        guard try isPromptEmpty(orca.screen(pane.terminal)) else { throw ActionError.promptNotEmpty }
+        guard let now = try readAgain(tapped).live, now.orca == pane, now.isStatusKnown, now.status == live.status else { throw ActionError.moved }
+
+        var sent: SendResult?
+        do { sent = try orca.send(text, to: pane.terminal) } catch where mayHaveWorked(error) {}
+        guard sent?.blocked == nil else { throw ActionError.notReady }
+        let isConfirmed = sent?.stages.contains("turn_started") == true
+        answered[id] = (askID, clock(), isConfirmed)
+        guard isConfirmed else { throw ActionError.notConfirmed }
+    }
+
+    /// Closes these sessions' panes and leaves them off the row from now on, but only after 8 seconds in which he can undo it.
+    /// `asked` are the ones still doing something that he agreed to stop. Any other has to be as he saw it.
+    public nonisolated func delete(_ sessionIDs: [String], asked: Set<String> = [], mayClose: Set<String>) -> UndoToken {
+        let at = clock()
+        let tapped = sessionIDs.map { id in
+            (id, thread(id)?.sessions.first { $0.facts.sessionID == id && ($0.live?.orca == nil || mayClose.contains(id)) })
+        }
+        return UndoToken(ids: sessionIDs, at: at, end: Task { await self.finish(tapped, asked: asked, at: at) })
+    }
+
+    /// Works at any time. What is closed by then stays closed, and its photo comes back.
+    public nonisolated func undo(_ token: UndoToken) {
+        token.end.cancel()
+        _ = try? memory.change { saved in
+            for id in token.ids where saved.deletedAt[id] == token.at { saved.deletedAt[id] = nil }
+        }
+    }
+
+    private func finish(_ tapped: [(id: String, session: Session?)], asked: Set<String>, at: Date) async -> [String: ActionError] {
+        async let waited: Void = undoTime.sleep(for: .seconds(8))
+        var prompts: [String: String] = [:]
+        for (id, session) in tapped {
+            guard let pane = session?.live?.orca, let prompt = try? prompt(on: orca.screen(pane.terminal)) else { continue }
+            // Read later than the tap, it may hold what he typed since.
+            if clock().timeIntervalSince(at) < 0.5 { prompts[id] = prompt }
+        }
+        do { try await waited } catch { return [:] }
+
+        let before = prompts
+        let result = await gate.runInTurn {
+            var failed: [String: ActionError] = [:]
+            for (id, session) in tapped where !Task.isCancelled {
+                do {
+                    guard let session else { throw ActionError.moved }
+                    try await self.delete(session, isAsked: asked.contains(id), at: at, prompt: before[id])
+                } catch let error as ActionError {
+                    failed[id] = error
+                } catch OrcaError.unsent(let code) {
+                    failed[id] = .orca(code)
+                } catch {
+                    failed[id] = .unchecked
+                }
+            }
+            return failed
+        }
+        return (try? result.get()) ?? [:]
+    }
+
+    private func delete(_ tapped: Session, isAsked: Bool, at: Date, prompt: String?) async throws {
+        let pane: OrcaSpot?
+        do { pane = try paneToClose(tapped, isAsked: isAsked, since: at, prompt: prompt) } catch where Task.isCancelled { return }
+        // The checks take a moment, and Undo works during them too.
+        if Task.isCancelled { return }
+        if let pane {
+            // Without an `await` since the first check, so nothing of ours can come between.
+            do { try orca.close(pane.terminal) } catch where mayHaveWorked(error) {
+                guard await isGone(pane.paneKey) else { throw ActionError.notConfirmed }
+            }
+        }
+        var isUndone = false
+        try memory.change { saved in
+            isUndone = Task.isCancelled
+            if !isUndone { saved.deletedAt[tapped.facts.sessionID] = at }
+        }
+        if isUndone, pane != nil { throw ActionError.closedAlready }
+    }
+
+    /// Nil when there is nothing to close. Throws when he may have gone back to the session, or when anything can't be read.
+    private func paneToClose(_ tapped: Session, isAsked: Bool, since at: Date, prompt before: String?) throws -> OrcaSpot? {
+        let id = tapped.facts.sessionID
+        guard let was = tapped.live else {
+            if try lookAgain(t3: t3.all()).live.contains(where: { $0.sessionID == id }) { throw ActionError.changed }
+            if mayBeStarting(id) { throw ActionError.notConfirmed }
+            return nil
+        }
+        // It only leaves the row there, and goes on. Its window belongs to that app.
+        guard let old = was.orca else { return nil }
+        guard let live = try readAgain(tapped).live else { return nil }
+        guard let pane = live.orca, leaf(pane.paneKey) == leaf(old.paneKey) else { throw ActionError.moved }
+        guard live.isStatusKnown else { throw LiveSessionsError.unreadable }
+        // One that had stopped by the tap, or stood at a menu, goes on only because he went back to it.
+        let stopsWork = isAsked && (was.status == .busy || was.status == .shell)
+        guard stopsWork || live.status == was.status && (was.status == .idle || was.status == .waiting && isAsked) else { throw ActionError.changed }
+        let screen = try orca.screen(pane.terminal)
+        let now = try prompt(on: screen)
+        guard before.map({ $0 == now }) ?? isPromptEmpty(screen) else { throw ActionError.changed }
+        // After the prompt, so an Enter between the two is in it. A menu he answered leaves only its result there, no words of his.
+        let facts = try readTranscript(of: id)
+        guard facts.lastTypedAt ?? at <= at, stopsWork || facts.lastMessageAt <= at else { throw ActionError.changed }
+        guard let current = try readAgain(tapped).live, current.orca == pane, current.isStatusKnown, current.status == live.status else { throw ActionError.moved }
+        return pane
+    }
+
+    private func isGone(_ paneKey: String) async -> Bool {
+        let end = Date.now.addingTimeInterval(limits.show)
+        while true {
+            if let panes = try? orca.terminals().panes, !panes.contains(where: { leaf($0.paneKey) == leaf(paneKey) }) { return true }
+            if Date.now >= end { return false }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// The session's transcript as it is on the disk right now.
+    private func readTranscript(of id: String) throws -> Facts {
+        func read(_ files: [URL]) throws -> Facts? {
+            try files.compactMap { try readFacts($0, after: nil, from: 0).facts }.max { $0.lastMessageAt < $1.lastMessageAt }
+        }
+        // When it isn't where it was, it is looked for everywhere.
+        if let facts = try? read(transcripts(id)) { return facts }
+        let files = try transcriptFiles(in: claude.appending(path: "projects"), changedSince: .distantPast).files.filter { $0.lastPathComponent == "\(id).jsonl" }
+        guard let facts = try read(files) else { throw LiveSessionsError.unreadable }
+        return facts
+    }
+
+    /// False when the session isn't seen like that within `seconds`.
+    private func wait(_ seconds: Double, for tapped: Session, until isDone: (Live) -> Bool) async throws -> Bool {
+        let end = Date.now.addingTimeInterval(seconds)
+        while true {
+            if let now = try? readAgain(tapped).live, isDone(now) { return true }
+            if Date.now >= end { return false }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// Where the tapped session runs right now, or nil when it is closed. Ask this just before anything that can't be undone.
+    /// Throws `moved` when its pane holds another session now, or when it runs where no pane is known.
+    private func readAgain(_ tapped: Session) throws -> (live: Live?, worktrees: [OrcaWorktree], inT3: T3Thread?) {
+        let id = tapped.facts.sessionID, threads = t3.all()
+        let now = try lookAgain(t3: threads)
+        let live = now.live.first { $0.sessionID == id }
+        let pane = tapped.live?.orca.map { leaf($0.paneKey) }
+        if live == nil {
+            if now.running.values.contains(id), !now.closedInT3.contains(id) { throw ActionError.moved }
+            if pane != nil, now.live.contains(where: { $0.orca.map { leaf($0.paneKey) } == pane }) { throw ActionError.moved }
+        }
+        return (live, now.worktrees, threads[id])
+    }
+
+    private func lookAgain(t3: [String: T3Thread]) throws -> (live: [Live], worktrees: [OrcaWorktree], running: [Int32: String], closedInT3: Set<String>) {
+        let running = hasOrca()
+        do {
+            return try liveSessions(orca: running ? orca : nil, claudeSessionsFolder: claude.appending(path: "sessions"), t3: t3, now: clock(), process: process)
+        } catch LiveSessionsError.unreadable {
+            throw ActionError.unreadable
+        } catch where !running {
+            throw ActionError.unreadable
+        }
+    }
+}
+
+/// The worktree a closed session is resumed in: the closest one around its folder, and of two with the same path the one it last ran in.
+func worktreeToReopen(_ facts: Facts, among worktrees: [OrcaWorktree], last: String?) throws(ActionError) -> OrcaWorktree {
+    try checkFolder(facts)
+    let closest = closestWorktrees(to: facts.cwd, among: worktrees)
+    guard let worktree = closest.first(where: { $0.id == last }) ?? closest.first else { throw .noWorkspace }
+    return worktree
+}
+
+func checkFolder(_ facts: Facts) throws(ActionError) {
+    guard facts.cwd.hasPrefix("/"), facts.cwd.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+          (try? URL(filePath: facts.cwd).resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { throw .folderGone }
+    guard !facts.sessionID.isEmpty, !facts.sessionID.hasPrefix("-"), facts.sessionID.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { throw .unreadable }
+}
+
+/// Claude's prompt is the last line that starts with `❯`. His earlier messages start with it too, but never stand alone.
+private func isPromptEmpty(_ screen: OrcaScreen) -> Bool {
+    (try? prompt(on: screen)) == "❯"
+}
+
+/// What stands in the prompt and isn't sent, or `❯` when it is empty. In a menu it is his last message instead.
+private func prompt(on screen: OrcaScreen) throws -> String {
+    guard screen.source == "screen" else { throw OrcaError.unreadable }
+    if let draft = screen.draft, !draft.isEmpty { return draft }
+    return screen.lines.last { $0.hasPrefix("❯") }?.trimmingCharacters(in: .whitespaces) ?? ""
+}
+
+/// Without line breaks and control characters, so nothing in it can act as a key.
+private func oneLine(_ text: String) -> String {
+    let parts = text.split { $0.unicodeScalars.contains { [.control, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) } }
+    let line = parts.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    // Claude takes a backslash right before Enter as a line break, and would not send it.
+    return line.hasSuffix("\\") ? line + " " : line
+}
+
+/// No other error proves that nothing happened. Orca can still give `terminal_handle_stale` after it has pressed Enter.
+private func mayHaveWorked(_ error: any Error) -> Bool {
+    if case OrcaError.unsent = error { false } else { true }
+}
+
+/// One word for the shell, whatever is in it.
+private func quoted(_ text: String) -> String { "'\(text.replacingOccurrences(of: "'", with: "'\\''", options: .literal))'" }

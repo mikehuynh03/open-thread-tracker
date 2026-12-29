@@ -1,0 +1,12 @@
+{
+  "here":"garden",
+  "projects":[
+    {"name":"pond","tile":"#4a5160","colour":"#4a5160","letter":"P","ink":"#fff"},
+    {"name":"garden","tile":"#aabbcc","colour":"#8fb4e8","letter":"G","ink":"#12243d"}
+  ],
+  "threads":[
+    {"key":"fish","project":"pond","sessions":[{"id":"p","open":true,"state":"stopped","title":"Feed fish","reply":"p1"}]},
+    {"key":"beds","project":"garden","sessions":[{"id":"a","open":true,"state":"needsYou","since":1000,"title":"Plant beds","reply":"a1","ask":{"question":"Plant it?","answers":["Add it","Wait"]}}]},
+    {"key":"herbs","project":"garden","sessions":[{"id":"b","open":true,"state":"running","since":2000,"working":true,"title":"Pick herbs","reply":"b1"}]}
+  ]
+}

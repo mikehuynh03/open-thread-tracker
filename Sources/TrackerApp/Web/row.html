@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' tracker://p">
+<title>Open Thread Tracker</title>
+<link rel="stylesheet" href="row.css">
+<!-- The one shape of every tile, a superellipse like macOS uses, with what cuts an icon to it and the light and edge on top. -->
+<svg class="defs" aria-hidden="true"><defs>
+  <path id="outline" d="M40 20L39.97 26.92L39.87 29.34L39.7 31.11L39.47 32.54L39.16 33.75L38.79 34.8L38.34 35.71L37.81 36.5L37.2 37.2L36.5 37.81L35.71 38.34L34.8 38.79L33.75 39.16L32.54 39.47L31.11 39.7L29.34 39.87L26.92 39.97L20 40L13.08 39.97L10.66 39.87L8.89 39.7L7.46 39.47L6.25 39.16L5.2 38.79L4.29 38.34L3.5 37.81L2.8 37.2L2.19 36.5L1.66 35.71L1.21 34.8L0.84 33.75L0.53 32.54L0.3 31.11L0.13 29.34L0.03 26.92L0 20L0.03 13.08L0.13 10.66L0.3 8.89L0.53 7.46L0.84 6.25L1.21 5.2L1.66 4.29L2.19 3.5L2.8 2.8L3.5 2.19L4.29 1.66L5.2 1.21L6.25 0.84L7.46 0.53L8.89 0.3L10.66 0.13L13.08 0.03L20 0L26.92 0.03L29.34 0.13L31.11 0.3L32.54 0.53L33.75 0.84L34.8 1.21L35.71 1.66L36.5 2.19L37.2 2.8L37.81 3.5L38.34 4.29L38.79 5.2L39.16 6.25L39.47 7.46L39.7 8.89L39.87 10.66L39.97 13.08Z"/>
+  <clipPath id="cut"><use href="#outline"/></clipPath>
+  <linearGradient id="light" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".22"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-opacity=".14"/></linearGradient>
+  <linearGradient id="graphite" x2="0" y2="1"><stop stop-color="#3f434e"/><stop offset="1" stop-color="#1e2027"/></linearGradient>
+  <g id="gloss"><use href="#outline" fill="url(#light)"/><use href="#outline" transform="translate(.5 .5) scale(.975)" fill="none" stroke="#fff" stroke-width="1" stroke-opacity=".3"/></g>
+</defs></svg>
+<div class="shape" hidden>
+  <div class="clip">
+    <span class="problem" hidden></span>
+    <div class="name"><span></span><button class="more" hidden></button></div>
+    <div class="tools">
+      <button class="tool tuck" aria-label="Tuck away" title="Tuck away"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+      <button class="tool find" aria-expanded="false" aria-label="Find a session" title="Find a session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 11a6 6 0 1 1-12 0 6 6 0 1 1 12 0M20 20l-4.5-4.5"/></svg></button>
+    </div>
+  </div>
+  <div class="icons"><svg class="ring" viewBox="-1.5 -1.5 43 43" aria-hidden="true"><use href="#outline"/></svg></div>
+  <button class="few">
+    <svg class="ground" viewBox="0 0 40 40" aria-hidden="true"><use href="#outline" fill="url(#graphite)"/><use href="#gloss"/></svg>
+    <svg class="stack" viewBox="0 0 40 40" aria-hidden="true"><g transform="translate(5.5 9.5) rotate(-13 9 11) scale(.46)"/><g transform="translate(16 7.5) rotate(12 9 11) scale(.46)"/><g transform="translate(9.2 11.6) scale(.54)"/></svg>
+    <b></b>
+  </button>
+</div>
+<script src="shape.js"></script>
+<script src="row.js"></script>

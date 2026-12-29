@@ -1,0 +1,69 @@
+{
+ "id": "1",
+ "ok": true,
+ "result": {
+  "worktrees": [
+   {
+    "workspaceKind": "git",
+    "worktreeId": "aaaa0001::/Users/sample/Work/garden",
+    "repo": "garden",
+    "path": "/Users/sample/Work/garden",
+    "displayName": "main",
+    "isActive": true,
+    "agents": [
+     {
+      "paneKey": "tab-1:leaf-1",
+      "agentType": "claude",
+      "state": "done",
+      "programStatus": {
+       "state": "done",
+       "observedAt": 1,
+       "message": "Bed is ready"
+      }
+     },
+     {
+      "paneKey": "tab-1:leaf-2",
+      "agentType": "claude",
+      "state": "done",
+      "programStatus": {
+       "state": "done",
+       "observedAt": 1
+      }
+     }
+    ],
+    "linkedPR": null
+   },
+   {
+    "workspaceKind": "git",
+    "worktreeId": "folder:bbbb0002",
+    "repo": "Work",
+    "path": "/Users/sample/Work",
+    "displayName": "main",
+    "isActive": false,
+    "agents": [
+     {
+      "paneKey": "tab-3:leaf-4",
+      "agentType": "claude",
+      "state": "done",
+      "programStatus": {
+       "state": "done",
+       "observedAt": 1,
+       "message": "Waiting"
+      }
+     },
+     {
+      "paneKey": "tab-9:leaf-9",
+      "agentType": "claude",
+      "state": "done"
+     }
+    ],
+    "linkedPR": null
+   }
+  ],
+  "totalCount": 2,
+  "truncated": false
+ },
+ "_meta": {
+  "runtimeId": "r"
+ }
+}

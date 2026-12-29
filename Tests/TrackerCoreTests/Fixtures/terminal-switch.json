@@ -1,0 +1,10 @@
+{
+ "id": "1",
+ "ok": true,
+ "result": {
+  "focus": {
+   "handle": "term_1",
+   "navigated": true
+  }
+ }
+}
