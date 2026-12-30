@@ -16,6 +16,8 @@ public struct PageState: Codable, Equatable, Sendable {
         public var id: String
         public var state: String
         public var open: Bool
+        /// Absent in recordings made before pane permissions were explicit.
+        public var canUsePane: Bool?
         public var canReopen: Bool
         /// Why it can't be reopened.
         public var problem: String?
@@ -77,11 +79,11 @@ public extension PageState {
 /// `threads` come sorted from `buildThreads`. `worktrees` is nil without Orca. `pictures` holds the file names of the small copies, by session id.
 public func pageState(threads: [SessionThread], worktrees: [OrcaWorktree]?, saved: Saved, pictures: [String: String], projects: [PageState.Project] = [],
                       here: String? = nil, openPages: Set<String> = [], now: Date, calendar: Calendar = .current) -> PageState {
-    func canAnswer(_ session: Session) -> Bool {
+    func canShowQuestion(_ session: Session) -> Bool {
         session.live != nil && session.live?.status != .busy && !session.isAtMenu
     }
     func ask(of session: Session) -> PageState.Ask? {
-        guard session.state == .needsYou, canAnswer(session), case .ask(let question, let answers) = session.facts.openReply?.forYou else { return nil }
+        guard session.state == .needsYou, canShowQuestion(session), case .ask(let question, let answers) = session.facts.openReply?.forYou else { return nil }
         return PageState.Ask(question: question, answers: answers)
     }
     func since(_ session: Session) -> Date? {
@@ -105,11 +107,11 @@ public func pageState(threads: [SessionThread], worktrees: [OrcaWorktree]?, save
             } catch { problem = error.message }
         }
         return PageState.Session(
-            id: facts.sessionID, state: name(of: session.state), open: session.live != nil,
+            id: facts.sessionID, state: name(of: session.state), open: session.live != nil, canUsePane: session.canUsePane,
             canReopen: problem == nil, problem: problem, app: session.live?.otherApp?.name,
             atMenu: session.isAtMenu,
             // Removing one there stops nothing.
-            working: session.isWorking && session.live?.orca != nil, reply: facts.openReply?.id ?? "",
+            working: session.isWorking && session.canUsePane, reply: facts.openReply?.id ?? "",
             since: since(session)?.timeIntervalSince1970, picture: pictures[facts.sessionID].map { "tracker://p/\($0)" },
             title: title, line: line, day: day(facts.lastMessageAt, now: now, calendar),
             page: lavishPage(of: session, in: thread, open: openPages).map { URL(filePath: $0).deletingPathExtension().lastPathComponent }, ask: ask(of: session))

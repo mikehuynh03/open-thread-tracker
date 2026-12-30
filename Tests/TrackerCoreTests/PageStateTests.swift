@@ -29,6 +29,15 @@ private func only(_ facts: Facts, _ live: Live? = nil, saved: Saved = Saved()) t
     try #require(page([facts], live.map { [$0] } ?? [], saved: saved).threads.first?.sessions.first)
 }
 
+@Test func onlyAnActionablePaneAllowsTerminalActions() throws {
+    let question = facts("a", forYou: ask)
+    let editor = Live(sessionID: "a", status: .idle, spot: .app(OtherApp(app: nil)), project: "allotment")
+    #expect(try only(question).canUsePane == false)
+    #expect(try only(question, editor).canUsePane == false)
+    #expect(try only(question, live("a")).canUsePane == true)
+    #expect(try only(question, live("a", .busy)).working)
+}
+
 @Test func thePageGetsTheAgreedJSON() throws {
     let state = page([facts("a", prompt: "You are session herb-bed-15.", forYou: ask, pages: ["/g/.lavish/beds.html"])], [live("a", front: true)],
                      saved: Saved(statusLine: ["a": "Bed is dug"]), pictures: ["a": "ab12.jpg"],
@@ -37,7 +46,7 @@ private func only(_ facts: Facts, _ live: Live? = nil, saved: Saved = Saved()) t
     let expected = """
     {"here":"allotment","projects":[{"name":"allotment","colour":"#123","ink":"#def","tile":"#456","letter":"A","icon":"tracker://p/f.svg"}],
      "threads":[{"key":"herb-bed","project":"allotment","title":"Herb bed","state":"needsYou","sessions":[
-     {"id":"a","state":"needsYou","open":true,"canReopen":true,"atMenu":false,"working":false,"reply":"a-reply","since":1773129600,"picture":"tracker://p/ab12.jpg","title":"Herb bed","line":"Bed is dug","day":"today","page":"beds",
+     {"id":"a","state":"needsYou","open":true,"canUsePane":true,"canReopen":true,"atMenu":false,"working":false,"reply":"a-reply","since":1773129600,"picture":"tracker://p/ab12.jpg","title":"Herb bed","line":"Bed is dug","day":"today","page":"beds",
       "ask":{"question":"Plant <b>it</b>?","answers":["Plant it","Wait"]}}]}]}
     """
     let made = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? NSDictionary

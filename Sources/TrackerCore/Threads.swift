@@ -13,6 +13,8 @@ public struct Session: Equatable, Sendable {
 
     /// A menu is open in the session, so nothing can be answered from the row, whatever its last reply asked. Offer only Open.
     public var isAtMenu: Bool { live?.status == .waiting }
+    /// The card can request a terminal action. Actions verifies the pane again before a send or close.
+    var canUsePane: Bool { live?.orca != nil }
     /// Something runs in it, or waits at a menu, whatever its last reply said.
     public var isWorking: Bool { live.map { $0.status != .idle } ?? false }
 }

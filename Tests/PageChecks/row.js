@@ -749,6 +749,15 @@
   show(four,{problem:"Can't read Orca"});
   check('problem folds it at once', !isShown($('.fan')) && !surface.getAnimations().length && goal().height===58);
   // ---- part answers
+  {
+    const question = {state:'needsYou',ask:{question:'Plant it?',answers:['Yes','No']}};
+    const pane = canUsePane => show([thread('fern',[session('fern',{...question,canUsePane})])]);
+    pane(false); await openCard();
+    check('an open-only pane without a label offers Open',text('.ans button')==='Open in Orca');
+    pane(true);
+    check('pane permission brings back the choices',text('.ans button')==='Yes');
+    await leave();
+  }
   const asking = (id,answers=['Add it','Wait'],more={}) => thread(id,[session(id,{state:'needsYou',ask:{question:'Plant it?',answers},...more})]);
   const long = asking('a',[],{ask:{question:'Plant it? '.repeat(30),answers:Array.from({length:5},(_,i)=>String(i).repeat(60))}});
   show([long]);

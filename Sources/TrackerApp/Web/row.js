@@ -22,6 +22,9 @@ window.tracker = (() => {
     window.webkit?.messageHandlers?.tracker?.postMessage({type, ...fields});
   }
 
+  // Older recordings only carry the app label.
+  const canUsePane = s => s.canUsePane ?? (s.open && s.app === undefined);
+
   function shown(thread) {
     const open = thread.sessions.filter(s => s.open);
     return open.findLast(s => s.state === 'needsYou') ?? open.findLast(s => s.state === 'running') ?? open.at(-1);
@@ -54,8 +57,8 @@ window.tracker = (() => {
   const actions = new Map(), errors = new Map();
   const rect = node => node.getBoundingClientRect();
   const distance = (a,b) => a && b ? Math.hypot(a.x-b.x,a.y-b.y) : Infinity;
-  const rank = t => ({needsYou:0, running:1}[shown(t).state] ?? 2);
-  const threadsFor = name => state.threads.filter(t => t.project === name && shown(t)).sort((a,b) => rank(a)-rank(b));
+  const rank = s => ({needsYou:0, running:1}[s.state] ?? 2);
+  const threadsFor = name => state.threads.filter(t => t.project === name && shown(t)).sort((a,b) => rank(shown(a))-rank(shown(b)));
   function isHeld() { return overRow || !!fan || !!finder || shape.isPulled; }
 
   let finder, query, rows, entered, marked;
@@ -315,7 +318,8 @@ window.tracker = (() => {
   }
 
   function answers(slot,session) {
-    const {id,ask,reply,app} = session;
+    const {id,ask,reply} = session;
+    const app = canUsePane(session) ? undefined : session.app ?? 'Orca';
     const key = JSON.stringify([id,app,reply,ask?.question,ask?.answers,editing?.id===id]);
     if (slot.key === key) return;
     target(slot,key);
@@ -497,7 +501,7 @@ window.tracker = (() => {
     }});
     deletions.set(number,{note:mine,key,ids});
     removed.set(key,mine);
-    const close = session.open && session.app === undefined ? [session.id] : [];
+    const close = canUsePane(session) ? [session.id] : [];
     post('delete',{ids,close,asked:session.working ? [session.id] : [],action:number});
     update(source,false);
     if (fan) pointer(at.x,at.y);
@@ -833,7 +837,17 @@ window.tracker = (() => {
     // In the middle of a motion news only changes where that goes. Asked before anything is drawn, or the first state would fade in.
     news &&= !surface.getAnimations().length;
     if (fan && order.slice(0,2).every(key => removed.get(key) === null)) closeCard();
-    const open = Map.groupBy(state.threads.filter(shown), t => t.project);
+    const open = new Map(), waiting = [];
+    for (const thread of state.threads) {
+      const session = shown(thread);
+      if (!session) continue;
+      const name = thread.project;
+      if (!open.has(name)) open.set(name,new Map());
+      open.get(name).set(thread.key,session);
+      if (!state.problem && asks(session)) waiting.push({project:name,since:session.since ?? Infinity});
+    }
+    waiting.sort((a,b) => a.since-b.since);
+    const needsAnswer = new Set(waiting.map(t => t.project));
     // Also while a photo flies, or its icon could move away from under it.
     const held = (isHeld() || !!flown?.isConnected) && !state.problem;
     const row = state.projects.filter(p => open.has(p.name)).sort((a,b) => a.name.localeCompare(b.name));
@@ -871,11 +885,10 @@ window.tracker = (() => {
       button.style.setProperty('--late', (icons.size-1-place)*14+'ms');
     });
     if (!held || going) moveRing();
-    const since = t => shown(t).since ?? Infinity;
-    const waiting = state.problem ? [] : state.threads.filter(t => shown(t) && asks(shown(t))).sort((a,b) => since(a)-since(b));
     for (const [name, button] of icons) {
-      const sessions = open.get(name)?.map(shown) ?? [];
-      const needs = waiting.some(t => t.project === name);
+      const group = open.get(name);
+      const sessions = group ? [...group.values()] : [];
+      const needs = needsAnswer.has(name);
       const run = !state.problem && sessions.some(s => s.state === 'running');
       for (const [kind,on] of [['dot',needs],['run',run]]) {
         const dot = button.querySelector('.'+kind);
@@ -886,8 +899,10 @@ window.tracker = (() => {
       button.querySelector('.dot')?.classList.toggle('first',name === waiting[0].project);
       button.ariaLabel = name + ', ' + sessions.length + ' open' + (needs ? ', needs you' : '');
       button.ariaExpanded = String(project?.name === name);
-      const first = project?.name === name ? order.filter(key => !removed.has(key)).map(key => open.get(name)?.find(t => t.key === key)).find(Boolean) : threadsFor(name)[0];
-      const id = first && shown(first).id;
+      const first = project?.name === name
+        ? order.filter(key => !removed.has(key)).map(key => group?.get(key)).find(Boolean)
+        : sessions.reduce((best,s) => !best || rank(s) < rank(best) ? s : best, null);
+      const id = first?.id;
       if (held) target(button,id);
       else button.key = id;
       button.onclick = () => {
@@ -1087,14 +1102,14 @@ window.tracker = (() => {
     state = !hidden.size ? next : {...next,threads:next.threads.map(t => ({
       ...t,sessions:t.sessions.filter(s => !hidden.has(s.id))
     })).filter(t => t.sessions.length)};
-    if (pending && state.threads.some(t => t.sessions.some(s => s.id === pending.reply.id && s.app !== undefined))) cancel();
-    if (confirming && !state.threads.some(t => t.key === confirming.key && shown(t)?.id === confirming.session.id && shown(t).app === undefined)) {
+    if (pending && state.threads.some(t => t.sessions.some(s => s.id === pending.reply.id && s.open && !canUsePane(s)))) cancel();
+    if (confirming && !state.threads.some(t => t.key === confirming.key && shown(t)?.id === confirming.session.id && canUsePane(shown(t)))) {
       confirming = null;
       if (at) pointer(at.x,at.y);
     }
     if (editing && !state.threads.some(t => {
       const s = shown(t);
-      return s?.id === editing.id && s.app === undefined && s.reply === editing.reply && s.ask && !s.ask.answers.length;
+      return s?.id === editing.id && canUsePane(s) && s.reply === editing.reply && s.ask && !s.ask.answers.length;
     })) stopEditing();
     if (state.problem) { entered = null; closeFind(); closeCard(); overRow = false; }
     if (state.here === going?.project) going = null;

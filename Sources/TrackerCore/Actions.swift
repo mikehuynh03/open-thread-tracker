@@ -302,7 +302,7 @@ public actor Actions {
     public nonisolated func delete(_ sessionIDs: [String], asked: Set<String> = [], mayClose: Set<String>) -> UndoToken {
         let at = clock()
         let tapped = sessionIDs.map { id in
-            (id, thread(id)?.sessions.first { $0.facts.sessionID == id && ($0.live?.orca == nil || mayClose.contains(id)) })
+            (id, thread(id)?.sessions.first { $0.facts.sessionID == id && (!$0.canUsePane || mayClose.contains(id)) })
         }
         return UndoToken(ids: sessionIDs, at: at, end: Task { await self.finish(tapped, asked: asked, at: at) })
     }
