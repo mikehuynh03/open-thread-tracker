@@ -10,4 +10,10 @@ This app tracks Claude Code in Orca, T3 Code, terminals and supported editors. K
 
 Run `swift test` and `bash Tests/PageChecks/run.sh`. Run `node --test Tests/EditorChecks.js` for editor behavior. Use headless browsers. Building a bundle for verification must leave the installed app running.
 
-At feature completion, check for unused build caches. Confirm the worktree is unlocked, clean and inactive before cleanup. Preserve local changes, recordings and scratch files.
+## Finish each task
+
+- Put temporary test data and logs in a fresh directory for the task. Use a separate Swift scratch path when a build cache already exists.
+- After verification, delete the temporary files and disposable build caches you created. Clean up on failure too, once diagnostics are captured and no process needs the files.
+- Only remove a worktree's build cache if you created it for this task and the worktree is clean, unlocked and idle. Never delete a shared cache or sweep files by age or name.
+- Keep source changes, deliverables, installed apps, session data, recordings and user scratch files. Leave anything of uncertain ownership alone.
+- Verify cleanup before reporting completion. Mention any temporary files left behind and why.
