@@ -21,6 +21,39 @@ private final class Checkout {
     }
 }
 
+@Test func unchangedIconsReuseTheirCopyAndMissingCopiesAreRebuilt() throws {
+    let repo = Checkout()
+    let source = try repo.write("app/favicon.ico", "one")
+    let folder = repo.folder.appending(path: "pictures")
+    var reads = 0
+    let icons = ProjectIcons { reads += 1; return try Data(contentsOf: $0) }
+    #expect(icons.acceptsFavicon(source))
+    let name = try #require(icons.copy(source, to: folder))
+    icons.finishPass()
+    #expect(icons.copy(source, to: folder) == name)
+    #expect(reads == 1)
+    try FileManager.default.removeItem(at: folder.appending(path: name))
+    #expect(icons.copy(source, to: folder) == name)
+    #expect(reads == 2)
+    try repo.write("app/favicon.ico", "changed")
+    let changed = try #require(icons.copy(source, to: folder))
+    #expect(changed != name && reads == 3)
+    icons.finishPass()
+    let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
+    try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: source.path)
+    let before = try #require(icons.copy(source, to: folder))
+    try Data("another".utf8).write(to: source, options: .atomic)
+    try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: source.path)
+    let replacement = try #require(icons.copy(source, to: folder))
+    #expect(replacement != before)
+    icons.finishPass()
+    icons.finishPass()
+    let count = reads
+    #expect(icons.copy(source, to: folder) == replacement && reads == count + 1)
+    try FileManager.default.removeItem(at: source)
+    #expect(icons.copy(source, to: folder) == nil)
+}
+
 @Test func anEntryGivesColourInkTileAndIcon() throws {
     let repo = Checkout()
     let icon = try repo.write("fruit.png")

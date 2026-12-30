@@ -6,7 +6,71 @@ public struct ProjectLook: Equatable, Sendable {
     public let icon: URL?
 }
 
+/// Keep only the hashes between passes. A favicon can be checked for a stock image
+/// and copied in the same pass without reading its bytes twice.
+final class ProjectIcons {
+    private struct Icon {
+        let inode: ino_t
+        let changed: timespec
+        let hash: String
+        var data: Data?
+
+        func name(for file: URL) -> String { "\(hash.prefix(32)).\(file.pathExtension.lowercased())" }
+    }
+    private var known: [URL: Icon] = [:]
+    private var used: Set<URL> = []
+    private let read: (URL) throws -> Data
+
+    init(read: @escaping (URL) throws -> Data = { try Data(contentsOf: $0) }) { self.read = read }
+
+    private func load(_ file: URL, copyingTo folder: URL? = nil) -> Icon? {
+        // An editor can replace a file while preserving its size and modification date.
+        var info = stat()
+        guard stat(file.path, &info) == 0 else { return nil }
+        used.insert(file)
+        if let icon = known[file], icon.inode == info.st_ino,
+           icon.changed.tv_sec == info.st_ctimespec.tv_sec, icon.changed.tv_nsec == info.st_ctimespec.tv_nsec {
+            if let folder, icon.data == nil {
+                let copy = folder.appending(path: icon.name(for: file))
+                if FileManager.default.fileExists(atPath: copy.path) { return icon }
+            } else { return icon }
+        }
+        guard let data = try? read(file) else { return nil }
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let icon = Icon(inode: info.st_ino, changed: info.st_ctimespec, hash: hash, data: data)
+        known[file] = icon
+        return icon
+    }
+
+    func acceptsFavicon(_ file: URL) -> Bool {
+        guard let icon = load(file) else { return false }
+        return !isStockFavicon(hash: icon.hash)
+    }
+
+    func copy(_ file: URL, to folder: URL) -> String? {
+        guard let icon = load(file, copyingTo: folder) else { return nil }
+        let name = icon.name(for: file)
+        guard let data = icon.data, !FileManager.default.fileExists(atPath: folder.appending(path: name).path) else { return name }
+        return Self.save(data, as: name, in: folder)
+    }
+
+    static func save(_ data: Data, as name: String, in folder: URL) -> String? {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: folder.appending(path: name), options: .atomic)
+            return name
+        } catch { return nil }
+    }
+
+    func finishPass() {
+        known = known.filter { used.contains($0.key) }
+        for key in known.keys { known[key]?.data = nil }
+        used.removeAll()
+    }
+}
+
 public struct LavishProjects {
+    private let icons: ProjectIcons
     private struct Entry: Decodable {
         let colour, ink, tile, icon: String?
     }
@@ -16,7 +80,10 @@ public struct LavishProjects {
         ("#a04a72", "#fff"), ("#4a5160", "#fff"), ("#8fb4e8", "#12243d"), ("#d8c48a", "#2b2410")
     ]
 
-    public init(file: URL) {
+    public init(file: URL) { self.init(file: file, icons: ProjectIcons()) }
+
+    init(file: URL, icons: ProjectIcons) {
+        self.icons = icons
         entries = (try? JSONDecoder().decode([String: Entry].self, from: Data(contentsOf: file))) ?? [:]
     }
 
@@ -25,7 +92,7 @@ public struct LavishProjects {
         let colour = entry?.colour ?? pick(for: name)
         let ink = entry?.ink ?? Self.palette.first { $0.0 == colour }?.1 ?? "#fff"
         return ProjectLook(colour: colour, ink: ink, tile: entry?.tile ?? colour, letter: name.prefix(1).uppercased(),
-                           icon: icon(entry?.icon, folder: folder))
+                           icon: icon(entry?.icon, folder: folder, icons: icons))
     }
 
     public func projects(for threads: [SessionThread], copyIcon: (URL) -> String? = { _ in nil }) -> [PageState.Project] {
@@ -70,7 +137,7 @@ func checkout(_ folder: String) -> URL? {
     return cwd
 }
 
-private func icon(_ path: String?, folder: String) -> URL? {
+private func icon(_ path: String?, folder: String, icons: ProjectIcons) -> URL? {
     func regular(_ url: URL) -> Bool {
         ["svg", "png", "ico"].contains(url.pathExtension.lowercased()) && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
     }
@@ -82,11 +149,7 @@ private func icon(_ path: String?, folder: String) -> URL? {
     for path in ["app/icon.svg", "app/icon.png", "src/app/icon.svg", "src/app/icon.png", "public/icon.svg", ".lavish/logo.png", "app/favicon.ico", "src/app/favicon.ico"] {
         let file = root.appending(path: path).resolvingSymlinksInPath()
         guard file.path.hasPrefix(root.path + "/"), regular(file) else { continue }
-        if path.hasSuffix(".ico") {
-            guard let data = try? Data(contentsOf: file) else { continue }
-            let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-            if isStockFavicon(hash: hash) { continue }
-        }
+        if path.hasSuffix(".ico"), !icons.acceptsFavicon(file) { continue }
         return file
     }
     return nil

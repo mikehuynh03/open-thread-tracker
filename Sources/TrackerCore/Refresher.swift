@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import os
 import Synchronization
@@ -72,6 +71,7 @@ public actor Refresher {
     private var unsure: [Int32: Int] = [:]
     /// The copy made for each session, and the last picture it had then.
     private var pictures: [String: (last: PictureRef, name: String?)] = [:]
+    private let projectIcons = ProjectIcons()
     private var usedPictures: Set<String>?
     /// What the last good state was made from, or nil when something was read since.
     private var inputs: Inputs?
@@ -383,17 +383,10 @@ public actor Refresher {
     private func makeProjects(for threads: [SessionThread]) -> [PageState.Project] {
         let folder = pictureFolder
         var used = Set(pictures.values.compactMap(\.name))
-        let projects = LavishProjects(file: lavish.appending(path: "projects.json")).projects(for: threads) { file in
-            guard let data = try? Data(contentsOf: file) else { return nil }
-            let hash = SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
-            let name = "\(hash).\(file.pathExtension.lowercased())"
-            let copy = folder.appending(path: name)
-            if !FileManager.default.fileExists(atPath: copy.path) {
-                do {
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    try data.write(to: copy, options: .atomic)
-                } catch { return nil }
-            }
+        let looks = LavishProjects(file: lavish.appending(path: "projects.json"), icons: projectIcons)
+        defer { projectIcons.finishPass() }
+        let projects = looks.projects(for: threads) { file in
+            guard let name = projectIcons.copy(file, to: folder) else { return nil }
             used.insert(name)
             return name
         }
