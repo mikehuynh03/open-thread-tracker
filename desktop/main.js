@@ -70,7 +70,7 @@ function cut() {
 }
 
 function watch() {
-  if (!window || isPressed) return;
+  if (!window || isPressed || ending) return;
   const {x, y} = screen.getCursorScreenPoint(), at = window.getBounds();
   const ignore = !hot.some(r => x-at.x >= r.x && x-at.x < r.x+r.width && y-at.y >= r.y && y-at.y < r.y+r.height);
   if (ignore === isIgnoring) return;

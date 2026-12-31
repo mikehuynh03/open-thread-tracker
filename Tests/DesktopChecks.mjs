@@ -248,7 +248,7 @@ try {
   }
   const ended = once(app, 'exit');
   if (isWindows) execFileSync('taskkill', ['/PID', String(app.pid)], {stdio:'ignore'}); else app.kill();
-  if (await Promise.race([ended.then(() => false), pause(5000).then(() => true)])) { failed++; console.log('FAIL it ends when asked to'); }
+  if (await Promise.race([ended.then(() => false), pause(5000).then(() => true)])) { failed++; console.log('FAIL it ends when asked to'); await picture('FAIL it ends when asked to'); }
   else console.log('ok   it ends when asked to');
   if (!isWindows) try { await startsUnderWayland(); console.log('ok   it starts itself again under Wayland'); }
   catch (error) { failed++; console.log('FAIL it starts itself again under Wayland\n     '+error.message); }
