@@ -22,11 +22,19 @@ func look(_ name: String, _ program: String, _ arguments: [String], input: (Proc
     } }
     if all.wait(timeout: .now() + 12) != .success { say("GIVEN UP"); if p.isRunning { p.terminate() }; Thread.sleep(forTimeInterval: 0.5) }
 }
-let hi = ["-NoProfile", "-Command", "'hi'"]
-look("cmd, null", "C:/Windows/System32/cmd.exe", ["/d", "/c", "echo hi"]) { $0.standardInput = FileHandle.nullDevice }
-look("ps, null", shell, hi) { $0.standardInput = FileHandle.nullDevice }
-look("ps, inherited", shell, hi) { _ in }
-look("ps, closed pipe", shell, hi) { let i = Pipe(); $0.standardInput = i; try? i.fileHandleForWriting.close() }
-look("ps, NUL opened", shell, hi) { $0.standardInput = FileHandle(forReadingAtPath: "NUL") }
-look("ps, null, bare", shell, hi) { p in p.standardInput = FileHandle.nullDevice; p.environment = ProcessInfo.processInfo.environment.filter { ["SYSTEMROOT", "PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP"].contains($0.key.uppercased()) } }
-look("ps, null, noninteractive", shell, ["-NonInteractive", "-InputFormat", "None"] + hi) { $0.standardInput = FileHandle.nullDevice }
+let hi = ["-NoProfile", "-Command", "'hi'"], cim = ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter 'ProcessId=4').Name"]
+let null: (Process) -> Void = { $0.standardInput = FileHandle.nullDevice }
+look("alone, cmd", "C:/Windows/System32/cmd.exe", ["/d", "/c", "echo hi"], input: null)
+look("alone, cim", shell, cim, input: null)
+let long = Process(), began = Date()
+long.executableURL = URL(filePath: "C:/Windows/System32/ping.exe"); long.arguments = ["-n", "9", "127.0.0.1"]; long.standardOutput = FileHandle.nullDevice
+long.terminationHandler = { _ in print("the long one: handler after \(Int(Date().timeIntervalSince(began) * 1000)) ms") }
+try long.run()
+look("beside a long one, cmd", "C:/Windows/System32/cmd.exe", ["/d", "/c", "echo hi"], input: null)
+long.terminate(); long.waitUntilExit()
+let again = Process()
+again.executableURL = URL(filePath: "C:/Windows/System32/ping.exe"); again.arguments = ["-n", "9", "127.0.0.1"]; again.standardOutput = FileHandle.nullDevice
+try again.run()
+look("beside a long one, cim", shell, cim, input: null)
+again.terminate()
+look("after it, ps", shell, hi, input: null)

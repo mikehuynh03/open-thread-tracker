@@ -221,7 +221,10 @@ function open() {
 
 app.on('second-instance', () => {
   // Some desktops show no tray icons. There, starting it once more is the way to its menu.
-  if (window) trayMenu().popup({window});
+  if (!window) return;
+  // Under the row. Under Wayland nothing here knows where the pointer is while it is over another program's window.
+  const [row] = hot;
+  trayMenu().popup({window, ...row && {x:Math.round(row.x), y:Math.round(row.y+row.height)}});
 });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { ending = true; host?.stdin.end(); });
