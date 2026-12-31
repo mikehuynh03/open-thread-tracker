@@ -29,7 +29,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let processes = ProcessReader()
     private let t3 = T3Threads(home: T3Threads.home)
     private lazy var refresher = Refresher(orca: orca, claude: Self.claude, memory: memory, pictures: Self.data.appending(path: "pictures"),
-                                           lavish: URL.homeDirectory.appending(path: ".lavish-axi"), t3: t3, process: processes.process)
+                                           lavish: URL.homeDirectory.appending(path: ".lavish-axi"), t3: t3, icon: MacApps.icon, process: processes.process)
     private lazy var actions = Actions(orca: orca, hasOrca: { [hasOrca] in hasOrca.is.withLock { $0 } },
                                        others: MacApps(editors: EditorWindows(folder: Self.data.appending(path: "editors"))), claude: Self.claude, t3: t3, memory: memory, process: processes.process,
                                        thread: { [refresher] in refresher.thread(of: $0) }, transcripts: { [refresher] in refresher.transcripts(of: $0) }, raiseOrca: { [panel] in try await Self.raiseOrca(from: panel) },

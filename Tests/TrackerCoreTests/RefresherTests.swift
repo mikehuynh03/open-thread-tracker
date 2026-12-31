@@ -52,9 +52,10 @@ private struct Garden {
     let refresher: Refresher
     let t3: T3Desk
 
-    init(saved: Saved? = nil) throws {
+    /// A `folder` another has used is the app after a restart.
+    init(saved: Saved? = nil, folder used: URL? = nil, icon: @escaping @Sendable (OtherApp) -> Data? = { _ in nil }) throws {
         t3 = try T3Desk()
-        folder = FileManager.default.temporaryDirectory.appending(path: "tracker-refresh-\(UUID().uuidString)")
+        folder = used ?? FileManager.default.temporaryDirectory.appending(path: "tracker-refresh-\(UUID().uuidString)")
         for name in ["claude/sessions", "claude/projects/-g", "lavish"] {
             try FileManager.default.createDirectory(at: folder.appending(path: name), withIntermediateDirectories: true)
         }
@@ -62,7 +63,7 @@ private struct Garden {
         if let saved { try store.save(saved) }
         memory = Memory(store)
         refresher = Refresher(orca: orca, claude: folder.appending(path: "claude"), memory: memory, pictures: folder.appending(path: "data/pictures"),
-                              lavish: folder.appending(path: "lavish"), t3: T3Threads(home: t3.home),
+                              lavish: folder.appending(path: "lavish"), t3: T3Threads(home: t3.home), icon: icon,
                               process: { pid in ClaudeProcess(environment: ["ORCA_PANE_KEY": "t:\(pid)", "TERM_PROGRAM": pid < 9 ? "Orca" : "zed"], tty: "tty\(pid)", isForeground: true, startedAt: start,
                                                                app: URL(filePath: pid < 9 ? "/Applications/Orca.app" : zed)) },
                               clock: { [orca] in orca.desk.withLock { $0.now } },
@@ -82,6 +83,20 @@ private struct Garden {
         }.joined()
         let old = (try? Data(contentsOf: transcript(id))) ?? Data()
         try (old + Data(text.utf8)).write(to: transcript(id))
+    }
+    func addPicture(to id: String, width: Int) throws {
+        #if os(macOS)
+        let context = CGContext(data: nil, width: width, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let png = NSMutableData(), file = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(file, context.makeImage()!, nil)
+        CGImageDestinationFinalize(file)
+        #else
+        // Only its head is read here.
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, UInt8(width >> 8), UInt8(width & 255), 0, 0, 1, 44, 8, 2, 0, 0, 0, 0])
+        #endif
+        let line = #"{"type":"user","timestamp":"2026-03-02T09:00:06.000Z","entrypoint":"cli","cwd":"/g","message":{"content":[{"type":"image","source":{"type":"base64","data":"\#((png as Data).base64EncodedString())"}}]}}"# + "\n"
+        try (Data(contentsOf: transcript(id)) + Data(line.utf8)).write(to: transcript(id))
     }
     func pass(orcaIsRunning: Bool = true, orcaIsFront: Bool = false, after seconds: Double = 3) async -> PageState? {
         set { $0.now += seconds }
@@ -608,20 +623,6 @@ private func remembered(_ ids: String...) -> Saved {
 
 @Test func aSessionThatComesBackHasItsPictureAgain() async throws {
     let garden = try Garden()
-    func addPicture(to id: String, width: Int) throws {
-        #if os(macOS)
-        let context = CGContext(data: nil, width: width, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-        let png = NSMutableData(), file = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil)!
-        CGImageDestinationAddImage(file, context.makeImage()!, nil)
-        CGImageDestinationFinalize(file)
-        #else
-        // Only its head is read here.
-        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, UInt8(width >> 8), UInt8(width & 255), 0, 0, 1, 44, 8, 2, 0, 0, 0, 0])
-        #endif
-        let line = #"{"type":"user","timestamp":"2026-03-02T09:00:06.000Z","entrypoint":"cli","cwd":"/g","message":{"content":[{"type":"image","source":{"type":"base64","data":"\#((png as Data).base64EncodedString())"}}]}}"# + "\n"
-        try (Data(contentsOf: garden.transcript(id)) + Data(line.utf8)).write(to: garden.transcript(id))
-    }
     func hasPicture(_ state: PageState?) throws -> Bool {
         let url = try #require(state?.threads.flatMap(\.sessions).first { $0.id == "a" }?.picture.flatMap(URL.init))
         let file = try #require(servedFile(for: url, web: garden.folder, pictures: garden.folder.appending(path: "data/pictures")))
@@ -629,13 +630,13 @@ private func remembered(_ ids: String...) -> Saved {
     }
 
     try garden.write("a", (0, true, "Dig"), (5, false, "Dug"))
-    try addPicture(to: "a", width: 400)
+    try garden.addPicture(to: "a", width: 400)
     #expect(try hasPicture(await garden.pass()))
     try garden.memory.change { $0.deletedAt["a"] = start.addingTimeInterval(700) }
     #expect(await garden.pass()?.threads.isEmpty == true)
     // A copy is kept for one state longer, so it goes only when another picture comes.
     try garden.write("b", (0, true, "Rake"), (5, false, "Raked"))
-    try addPicture(to: "b", width: 500)
+    try garden.addPicture(to: "b", width: 500)
     _ = await garden.pass()
     try garden.memory.change { $0.deletedAt = [:] }
     #expect(try hasPicture(await garden.pass()))
@@ -794,6 +795,99 @@ private extension Garden {
 }
 
 // MARK: While a delete waits
+
+/// Has an icon for Zed and none for any other app.
+private final class Icons: Sendable {
+    let asked = Mutex(0)
+    func of(_ place: OtherApp) -> Data? {
+        asked.withLock { $0 += 1 }
+        return place.name == "Zed" ? Data("an icon".utf8) : nil
+    }
+}
+
+private func iconFile(_ state: PageState?, of id: String, in garden: Garden) throws -> URL {
+    let url = try #require(state?.threads.flatMap(\.sessions).first { $0.id == id }?.appIcon.flatMap(URL.init))
+    return try #require(servedFile(for: url, web: garden.folder, pictures: garden.folder.appending(path: "data/pictures")))
+}
+
+@Test func anAppsIconIsMadeOnceAndStays() async throws {
+    let icons = Icons(), garden = try Garden(icon: icons.of)
+    try garden.open(9, "a")
+    try garden.open(10, "b")
+    try garden.write("a", (0, true, "Dig"), (5, false, "Dug"))
+    try garden.write("b", (0, true, "Rake"), (5, false, "Raked"))
+    _ = await garden.pass()
+    try garden.write("a", (9, true, "Deeper"))
+    _ = await garden.pass()
+    try garden.open(10, "b", status: "busy")
+    let state = await garden.pass()
+    #expect(icons.asked.withLock { $0 } == 1)
+    let file = try iconFile(state, of: "a", in: garden)
+    #expect(try iconFile(state, of: "b", in: garden) == file)
+    #expect(try Data(contentsOf: file) == Data("an icon".utf8))
+    #expect(file.lastPathComponent.wholeMatch(of: #/[A-Za-z0-9-]+\.png/#) != nil)
+}
+
+@Test func anOpenSessionInOrcaHasOrcasIcon() async throws {
+    let asked = Mutex<[String]>([])
+    let garden = try Garden(icon: { place in asked.withLock { $0.append(place.name) }; return Data("orca".utf8) })
+    try garden.open(1, "a")
+    try garden.write("a", (0, true, "Dig"), (5, false, "Dug"))
+    try garden.write("shut", (0, true, "Rake"), (5, false, "Raked"))
+    let state = await garden.pass()
+    #expect(try Data(contentsOf: iconFile(state, of: "a", in: garden)) == Data("orca".utf8))
+    #expect(state?.threads.flatMap(\.sessions).first { $0.id == "shut" }?.appIcon == nil)
+    #expect(asked.withLock { $0 } == ["Orca"])
+}
+
+@Test func aMissingIconIsTriedOnlyOncePerChangedPass() async throws {
+    let calls = Mutex(0)
+    let garden = try Garden(icon: { _ in calls.withLock { $0 += 1 }; return nil })
+    try garden.open(9, "a")
+    try garden.open(10, "b")
+    try garden.write("a", (0, true, "Dig"))
+    try garden.write("b", (0, true, "Rake"))
+    _ = await garden.pass()
+    #expect(calls.withLock { $0 } == 1)
+    try garden.open(10, "b", status: "busy")
+    _ = await garden.pass()
+    #expect(calls.withLock { $0 } == 2)
+}
+
+@Test func anAppsIconOutlivesTheCleanUpAndARestart() async throws {
+    let icons = Icons(), garden = try Garden(icon: icons.of)
+    try garden.open(1, "a")
+    try garden.open(9, "b")
+    try garden.write("a", (0, true, "Dig"), (5, false, "Dug"))
+    try garden.write("b", (0, true, "Rake"), (5, false, "Raked"))
+    try garden.addPicture(to: "a", width: 400)
+    let file = try iconFile(await garden.pass(), of: "b", in: garden)
+    let stray = file.deletingLastPathComponent().appending(path: "old.jpg")
+    try Data().write(to: stray)
+    try garden.memory.change { $0.deletedAt["a"] = start.addingTimeInterval(700) }
+    #expect(await garden.pass()?.threads.flatMap(\.sessions).map(\.id) == ["b"])
+    // The clean-up ran.
+    #expect(!FileManager.default.fileExists(atPath: stray.path))
+    #expect(FileManager.default.fileExists(atPath: file.path))
+
+    let restarted = try Garden(folder: garden.folder, icon: icons.of)
+    let again = try iconFile(await restarted.pass(), of: "b", in: restarted)
+    #expect(again.lastPathComponent == file.lastPathComponent)
+    #expect(FileManager.default.fileExists(atPath: again.path))
+}
+
+@Test func withoutAnIconTheAppsNameStillShows() async throws {
+    let icons = Icons(), garden = try Garden(icon: icons.of)
+    try garden.t3.add("a", used: start)
+    try garden.write("a", entrypoint: "t3-code", (0, true, "Dig"))
+    for _ in 1...2 {
+        let state = try #require(await garden.pass())
+        let session = try #require(state.threads.first?.sessions.first)
+        #expect(state.problem == nil && session.app == "T3 Code" && session.appIcon == nil)
+    }
+    // Nothing had changed for the second pass, so macOS wasn't asked again.
+    #expect(icons.asked.withLock { $0 } == 1)
+}
 
 private func deleting(_ ids: String..., at second: Double = 600) -> UndoToken {
     UndoToken(ids: ids, at: start.addingTimeInterval(second), end: Task { [:] })

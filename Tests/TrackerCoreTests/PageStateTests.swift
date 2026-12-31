@@ -19,14 +19,29 @@ private func live(_ id: String, _ status: ClaudeStatus = .idle, front: Bool = fa
 }
 
 private func page(_ facts: [Facts], _ live: [Live] = [], saved: Saved = Saved(), pictures: [String: String] = [:],
-                  worktree: String = "/", projects: [PageState.Project] = [], here: String? = nil, openPages: Set<String> = []) -> PageState {
+                  appIcons: [String: String] = [:], worktree: String = "/", projects: [PageState.Project] = [], here: String? = nil, openPages: Set<String> = []) -> PageState {
     let threads = buildThreads(facts: facts, live: live, worktrees: [], saved: saved, now: now)
     let worktrees = [OrcaWorktree(id: "tree", path: worktree, project: "allotment", isActive: true, statusLines: [:])]
-    return pageState(threads: threads, worktrees: worktrees, saved: saved, pictures: pictures, projects: projects, here: here, openPages: openPages, now: now, calendar: utc)
+    return pageState(threads: threads, worktrees: worktrees, saved: saved, pictures: pictures, appIcons: appIcons, projects: projects, here: here, openPages: openPages, now: now, calendar: utc)
 }
 
 private func only(_ facts: Facts, _ live: Live? = nil, saved: Saved = Saved()) throws -> PageState.Session {
     try #require(page([facts], live.map { [$0] } ?? [], saved: saved).threads.first?.sessions.first)
+}
+
+@Test func anOpenSessionHasTheNameAndIconOfItsApp() throws {
+    func row(_ place: OtherApp, icons: [String: String]) -> PageState.Session {
+        page([facts("a")], [Live(sessionID: "a", status: .busy, spot: .app(place), project: "allotment")], appIcons: icons).threads[0].sessions[0]
+    }
+    let warp = OtherApp(app: URL(filePath: "/Applications/Warp.app"))
+    #expect(row(warp, icons: ["a": "0a1b.png"]).app == "Warp")
+    #expect(row(warp, icons: ["a": "0a1b.png"]).appIcon == "tracker://p/0a1b.png")
+    #expect(row(warp, icons: [:]).app == "Warp" && row(warp, icons: [:]).appIcon == nil)
+    #expect(row(OtherApp(app: nil), icons: ["a": "0a1b.png"]).appIcon == nil)
+    let inOrca = page([facts("a")], [live("a")], appIcons: ["a": "0a1b.png"]).threads[0].sessions[0]
+    #expect(inOrca.app == nil && inOrca.appIcon == "tracker://p/0a1b.png", "the page names Orca itself")
+    let closed = page([facts("a")], [], appIcons: ["a": "0a1b.png"]).threads[0].sessions[0]
+    #expect(closed.app == nil && closed.appIcon == nil)
 }
 
 @Test func onlyAnActionablePaneAllowsTerminalActions() throws {

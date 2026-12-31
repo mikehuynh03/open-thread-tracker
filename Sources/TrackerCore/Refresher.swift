@@ -1,3 +1,6 @@
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 import Foundation
 import Synchronization
 #if canImport(Glibc)
@@ -21,6 +24,7 @@ public actor Refresher {
     private let lavish: URL
     private var lavishPages: LavishPages
     private let t3: T3Threads
+    private let icon: @Sendable (OtherApp) -> Data?
     private var active: [String] = []
     private let process: @Sendable (Int32) throws -> ClaudeProcess?
     private let clock: @Sendable () -> Date
@@ -91,6 +95,8 @@ public actor Refresher {
     private var pictures: [String: (last: PictureRef, name: String?)] = [:]
     private let projectIcons = ProjectIcons()
     private var usedPictures: Set<String>?
+    /// The file name of each icon that could be made, by app.
+    private var appIcons: [String: String] = [:]
     /// What the last good state was made from, or nil when something was read since.
     private var inputs: Inputs?
 
@@ -114,7 +120,8 @@ public actor Refresher {
     private let shown: Mutex<Shown>
 
     /// `claude` is his `.claude` folder, `lavish` his `.lavish-axi` and `t3` the list T3 Code keeps, which are only read. `uptime` counts seconds, and stands still while the Mac sleeps.
-    public init(orca: any Orca, claude: URL, memory: Memory, pictures: URL, lavish: URL, t3: T3Threads, process: @escaping @Sendable (Int32) throws -> ClaudeProcess?,
+    public init(orca: any Orca, claude: URL, memory: Memory, pictures: URL, lavish: URL, t3: T3Threads, icon: @escaping @Sendable (OtherApp) -> Data? = { _ in nil },
+                process: @escaping @Sendable (Int32) throws -> ClaudeProcess?,
                 clock: @escaping @Sendable () -> Date = { .now }, uptime: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
         self.orca = orca
         self.claude = claude
@@ -123,6 +130,7 @@ public actor Refresher {
         self.lavish = lavish
         lavishPages = LavishPages(state: lavish.appending(path: "state.json"))
         self.t3 = t3
+        self.icon = icon
         self.process = process
         self.clock = clock
         self.uptime = uptime
@@ -282,7 +290,8 @@ public actor Refresher {
         let ids = worktrees.filter(\.isActive).map(\.id)
         active = ids.filter { !active.contains($0) } + active.filter { ids.contains($0) }
         let here = worktrees.first { $0.id == active.first }?.project
-        return pageState(threads: threads, worktrees: orcaIsRunning ? worktrees : nil, saved: saved, pictures: pictures.compactMapValues(\.name),
+        let icons = makeAppIcons(for: threads.flatMap(\.sessions))
+        return pageState(threads: threads, worktrees: orcaIsRunning ? worktrees : nil, saved: saved, pictures: pictures.compactMapValues(\.name), appIcons: icons,
                          projects: makeProjects(for: threads), here: here, openPages: inputs.openPages, now: now)
     }
 
@@ -398,9 +407,35 @@ public actor Refresher {
         pictures = pictures.filter { ids.contains($0.key) }
     }
 
+    /// The icon file of each session's app, by session id.
+    private func makeAppIcons(for sessions: [Session]) -> [String: String] {
+        var found: [String: String] = [:]
+        var tried: Set<String> = []
+        for session in sessions {
+            // T3 Code's sessions carry no app path of their own, and an open one without another app is in Orca.
+            guard let live = session.live else { continue }
+            let place = live.otherApp ?? OtherApp(app: orcaApp)
+            guard let app = place.link?.scheme == "t3code" ? "t3code" : place.app?.path else { continue }
+            // Only what worked is remembered, so a failure is tried again at the next change.
+            if appIcons[app] == nil, tried.insert(app).inserted { appIcons[app] = icon(place).flatMap { keep($0, as: "png") } }
+            found[session.facts.sessionID] = appIcons[app]
+        }
+        return found
+    }
+
+    /// Puts a copy where the page can load it, named after what is in it, and returns that name.
+    private func keep(_ data: Data, as type: String) -> String? {
+        let hash = SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined()
+        let name = "\(hash).\(type)"
+        let copy = pictureFolder.appending(path: name)
+        if FileManager.default.fileExists(atPath: copy.path) { return name }
+        return ProjectIcons.save(data, as: name, in: pictureFolder)
+    }
+
     private func makeProjects(for threads: [SessionThread]) -> [PageState.Project] {
         let folder = pictureFolder
-        var used = Set(pictures.values.compactMap(\.name))
+        // An icon is made once, so it stays listed also while no session runs in its app.
+        var used = Set(pictures.values.compactMap(\.name)).union(appIcons.values)
         let looks = LavishProjects(file: lavish.appending(path: "projects.json"), icons: projectIcons)
         defer { projectIcons.finishPass() }
         let projects = looks.projects(for: threads) { file in

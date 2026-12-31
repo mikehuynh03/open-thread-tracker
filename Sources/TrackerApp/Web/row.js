@@ -559,9 +559,9 @@ window.tracker = (() => {
   }
 
   function photo(node, session) {
-    const {id,title,picture,ask,reply,atMenu} = session;
-    target(node,JSON.stringify([id,session.app,session.page,ask && reply,ask?.question,ask?.answers]));
-    const [frame,q,said,slot,page] = ['.photo','.q','.said','.ans','.pg'].map(selector => node.querySelector(selector));
+    const {id,title,picture,ask,reply,atMenu,app,appIcon} = session;
+    target(node,JSON.stringify([id,app,session.page,ask && reply,ask?.question,ask?.answers]));
+    const [frame,where,q,said,slot,page] = ['.photo','.in','.q','.said','.ans','.pg'].map(selector => node.querySelector(selector));
     const hit = node.querySelector('.hit');
     hit.ariaLabel = 'Open '+title;
     hit.onclick = () => openSession(id);
@@ -571,6 +571,13 @@ window.tracker = (() => {
       frame.picture = picture;
     }
     write(frame.cover.firstChild,title);
+    // Without another app it is in Orca. An empty one isn't known.
+    const inside = app ?? 'Orca';
+    if (where.app !== inside || where.icon !== appIcon) {
+      where.replaceChildren(...inside ? [image(appIcon,''),make('span','','in '+inside)] : []);
+      where.app = inside;
+      where.icon = appIcon;
+    }
     node.querySelector('.bin').ariaLabel = 'Remove '+title;
     page.hidden = !session.page;
     page.ariaLabel = 'Open '+title+' with its Lavish page';
@@ -599,7 +606,7 @@ window.tracker = (() => {
       if (!node) {
         const bin = drawn('bin','Remove','M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
         bin.onclick = () => remove(node.removal);
-        const body = make('div','body',make('b',''),make('p','line'),make('p','error'),
+        const body = make('div','body',make('p','in'),make('b',''),make('p','line'),make('p','error'),
           drawn('pg','Open with its Lavish page','M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6'));
         node = make('div','item',make('div','top',make('button','hit'),make('div','photo'),body,bin),make('p','q'),
           make('div','said',svg('m5 12.5 4.5 4.5L19 7.5'),make('span','')),make('div','ans'),make('div','lost',make('span','','Removed')));

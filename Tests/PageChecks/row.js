@@ -779,6 +779,59 @@
     }
     await leave();
   }
+  // Which app a session is in stands under its picture.
+  {
+    const fern = (more,others=[]) => show([thread('fern',[...others,session('fern',{picture:testIcon,...more})])]);
+    const warp = {app:'Warp',appIcon:testIcon}, needs = {state:'needsYou',ask:{question:'Plant it?',answers:['Add it','Wait']}};
+    const words = () => isShown($('.in')) && text('.in'), icon = () => $('.in img'), buttons = () => $$('.ans button').map(b => b.textContent).join('|');
+    const loaded = () => until(() => icon()?.naturalWidth), height = () => box($('.item')).height;
+    for (const [name,more] of [['resting',{}],['running',{state:'running'}],['stopped',{state:'stopped'}],['needsYou',needs],['at a menu',{state:'needsYou',atMenu:true}]]) {
+      fern({...warp,...more}); await openCard(); await loaded();
+      check('the app between picture and title: '+name,words()==='in Warp' && $$('.in img').length===1 && icon().naturalWidth && box(icon()).width===22 && box(icon()).height===22
+        && box($('.in')).y>=box($('.photo')).bottom && box($('.in')).bottom<=box($('.body b')).y);
+      await leave();
+    }
+    fern({...warp,picture:undefined}); await openCard(); await loaded();
+    check('the app under a title on the cover',words()==='in Warp' && icon()?.naturalWidth && isShown($('.cover span')) && box($('.in')).y>=box($('.photo')).bottom && box($('.in')).bottom<=box($('.line')).y);
+    await leave();
+
+    fern(); await openCard();
+    const inOrca = height();
+    check('Orca is named too',words()==='in Orca' && !icon());
+    fern({appIcon:testIcon}); await loaded();
+    check('with its icon',words()==='in Orca' && $$('.in img').length===1 && icon().naturalWidth);
+    fern({app:''});
+    check('one that is not known has no words',words()===false && height()<inOrca);
+    fern({app:'Warp'});
+    check('without an icon only the words',words()==='in Warp' && !icon());
+    fern({app:'Warp',appIcon:'missing.png'});
+    const tried = !!icon();
+    await until(() => !icon());
+    check('a broken icon leaves only the words',tried && words()==='in Warp' && !icon());
+    fern({app:'Warp',appIcon:'missing.png'});
+    check('and is not tried again',words()==='in Warp' && !icon());
+    fern(warp); await loaded();
+    const nodes = [icon(),$('.in span')];
+    fern({...warp,title:'Other title'});
+    check('news leaves the app alone',nodes.every(n => n?.isConnected) && $$('.in *').length===2);
+    fern();
+    check('back in Orca it says so',words()==='in Orca' && !icon() && height()===inOrca);
+    await leave();
+
+    fern(needs); await openCard();
+    const asked = height();
+    fern({...needs,app:'Zed',appIcon:testIcon}); await loaded();
+    check('an open card follows into another app',words()==='in Zed' && $$('.in img').length===1 && buttons()==='Open in Zed');
+    fern({...needs,...warp});
+    check('and into the next one',words()==='in Warp' && $$('.in img').length===1 && buttons()==='Open in Warp');
+    fern(needs);
+    check('and back to Orca',words()==='in Orca' && !icon() && buttons()==='Add it|Wait' && height()===asked);
+    await leave();
+
+    fern({...needs,app:'Visual Studio Code',appIcon:testIcon,ask:{question:'Plant the early peas along the fence today?',answers:[]}}); await openCard(); await loaded();
+    check('the longest name, two lines of question and the button fit',words()==='in Visual Studio Code' && $('.q').clientHeight===Math.round(2*1.3*15.5) && buttons()==='Open in Visual Studio Code' && isReachable($('.ans button')));
+    await leave();
+  }
   {
     show([long]); await openCard();
     const fan = $('.fan'), fifth = $$('.ans button').at(-1);
@@ -970,7 +1023,7 @@
     Object.defineProperty(window,'innerHeight',heights); dispatchEvent(new Event('resize'));
     await leave();
   }
-  show([asking('one'),asking('two')]); await openCard();
+  show([asking('one',undefined,{app:''}),asking('two',undefined,{app:''})]); await openCard();
   check('no gap above a question without other words',box($('.q')).y-box($('.photo')).bottom<=20);
   await leave();
   const read = thread('read',[session('read',{page:'beds'})]), plain = thread('plain');

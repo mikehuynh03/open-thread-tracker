@@ -121,11 +121,18 @@ public enum OrcaError: Error, Equatable {
     case unreadable
 }
 
+#if os(macOS)
+public let orcaApp = URL(filePath: "/Applications/Orca.app", directoryHint: .isDirectory)
+#else
+/// Only for its name.
+let orcaApp = URL(filePath: "/orca-ide")
+#endif
+
 public struct OrcaCLI: Orca {
     private let path: @Sendable () -> String?
 
     #if os(macOS)
-    public init(path: String = "/Applications/Orca.app/Contents/Resources/bin/orca") { self.path = { path } }
+    public init(path: String = orcaApp.appending(path: "Contents/Resources/bin/orca").path) { self.path = { path } }
     #else
     public init(path: String) { self.path = { path } }
 

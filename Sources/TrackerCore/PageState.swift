@@ -23,6 +23,8 @@ public struct PageState: Codable, Equatable, Sendable {
         public var problem: String?
         /// The app it is open in when that isn't Orca. It can only be answered there. Empty when the app isn't known.
         public var app: String?
+        /// The icon of the app it is open in, also of Orca, when one could be made. Never without a name for it.
+        public var appIcon: String?
         /// Nothing can be answered from the row while a menu is open in the session.
         public var atMenu: Bool
         /// A delete would stop something, so it asks first. The state doesn't say so: a question can wait while a command runs on.
@@ -76,8 +78,8 @@ public extension PageState {
     }
 }
 
-/// `threads` come sorted from `buildThreads`. `worktrees` is nil without Orca. `pictures` holds the file names of the small copies, by session id.
-public func pageState(threads: [SessionThread], worktrees: [OrcaWorktree]?, saved: Saved, pictures: [String: String], projects: [PageState.Project] = [],
+/// `threads` come sorted from `buildThreads`. `worktrees` is nil without Orca. `pictures` holds the file names of the small copies, and `appIcons` those of the apps' icons, by session id.
+public func pageState(threads: [SessionThread], worktrees: [OrcaWorktree]?, saved: Saved, pictures: [String: String], appIcons: [String: String] = [:], projects: [PageState.Project] = [],
                       here: String? = nil, openPages: Set<String> = [], now: Date, calendar: Calendar = .current) -> PageState {
     func canShowQuestion(_ session: Session) -> Bool {
         session.live != nil && session.live?.status != .busy && !session.isAtMenu
@@ -106,9 +108,11 @@ public func pageState(threads: [SessionThread], worktrees: [OrcaWorktree]?, save
                 }
             } catch { problem = error.message }
         }
+        let app = session.live?.otherApp?.name
         return PageState.Session(
             id: facts.sessionID, state: name(of: session.state), open: session.live != nil, canUsePane: session.canUsePane,
-            canReopen: problem == nil, problem: problem, app: session.live?.otherApp?.name,
+            canReopen: problem == nil, problem: problem, app: app,
+            appIcon: session.live != nil && app != "" ? appIcons[facts.sessionID].map { "tracker://p/\($0)" } : nil,
             atMenu: session.isAtMenu,
             // Removing one there stops nothing.
             working: session.isWorking && session.canUsePane, reply: facts.openReply?.id ?? "",
