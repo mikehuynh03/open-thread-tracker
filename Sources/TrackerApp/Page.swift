@@ -142,7 +142,7 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         case "place":
             // Kept here too, or the next `draw` would send the one before it.
             place = if let corner = body["corner"] as? String, let x = body["x"] as? Double, let y = body["y"] as? Double {
-                Place(corner: corner, x: x, y: y)
+                Place(corner: corner, x: x, y: y, edge: body["edge"] as? String)
             } else { nil }
             onMessage(.place(place))
         case "open":

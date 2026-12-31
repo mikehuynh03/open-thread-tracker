@@ -1618,6 +1618,103 @@
     search('fern9'); press(...middle(row('fern9')));
     check('typing a new search immediately releases its results',count('open')===opens+1 && last('open').id==='fern9');
   }
+  // ---- part docking
+  const few = $('.few'), badge = $('.few b'), find = $('.find'), tuck = $('.tuck');
+  const inside = r => r.x>=0 && r.y>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+  const clickable = n => isShown(n) && isInHot(n) && n.contains(document.elementFromPoint(...middle(n)));
+  const selected = icon => icon.ariaCurrent==='true' && isShown($('.ring')) && middle(icon).every((v,i) => Math.abs(v-middle($('.ring'))[i])<.6);
+  const inward = n => isShown(n) && inside(goal()) && isAt(surface,goal()) && isHot() && goal().right===innerWidth && box(n).right<=innerWidth-58;
+
+  tracker.place({corner:'tr',x:0,y:240,edge:'r'});
+  show([],{problem:"Can't read Orca"});
+  check('an error without projects fits the side dock',isShown($('.problem')) && box($('.problem')).height<=goal().height && inside(box($('.problem'))));
+  show([fish,beds]);
+  const [first,second] = $$('.p'), places = [box(first),box(second)];
+  const steady = () => isAt(first,places[0]) && isAt(second,places[1]) && selected(first);
+  check('restored on the right, centred at the saved height',goal().right===innerWidth && goal().width===58 && Math.abs(middle(surface)[1]-240)<=.5 && isAt(surface,goal()) && isHot() && !last('place'));
+  check('projects run down the edge',names()==='garden,pond' && places[0].x===places[1].x && places[1].y-places[0].y===49 && [first,second].every(clickable) && steady());
+  const overGap = () => tracker.pointer(middle(first)[0],box(first).bottom+4);
+  overGap(); await until(atRest);
+  check('tools appear beside the same projects',goal().width===58 && [tuck,find].every(clickable) && steady());
+  await openCard(first); await until(atRest);
+  check('the card opens to the left of the stack',inward($('.fan')) && steady() && first.ariaExpanded==='true' && [$('.hit'),$('.ans button')].every(clickable));
+  press(...middle($('.hit')));
+  check('the photo opens its session',last('open')?.id==='a');
+  end('open'); await leave(); await until(atRest);
+  overGap(); await until(atRest);
+  point(find); press(...middle(find)); await arrived();
+  const input = $('.finder input');
+  check('Find opens inward and takes the keyboard',inward($('.finder')) && steady() && clickable(input) && document.activeElement===input && last('typing')?.on);
+  key('ArrowDown');
+  check('the keyboard reaches the second session',$('.rw.on')?.dataset.thread==='fish' && clickable($('.rw.on')));
+  key('Enter'); key('Enter','keyup'); await until(atRest);
+  check('Enter opens the marked session and returns the keyboard',last('open')?.id==='p' && !$('.finder') && !last('typing')?.on);
+  end('open'); await leave(); show([fish,beds],{here:'pond'}); await until(atRest);
+  check('the ring follows the opened project down the stack',selected(second) && isAt(second,places[1]));
+  overGap(); await until(atRest);
+  point(tuck); press(...middle(tuck)); await turned(); await until(atRest);
+  const small = (width,height) => goal().width===width && goal().height===height && isAt(surface,goal()) && isAt(few,goal()) && isHot() && clickable(few);
+  const counted = () => {
+    const b = box(badge);
+    return badge.textContent==='1' && isShown(badge) && inside(b) && few.contains(document.elementFromPoint(...middle(badge))) &&
+      last('hot').rects.some(r => r.x<=b.x && r.y<=b.y && r.x+r.width>=b.right && r.y+r.height>=b.bottom);
+  };
+  check('the right tab and its count are reachable',last('tuck')?.on && small(48,60) && goal().right===innerWidth && middle(few)[1]===240 && counted());
+
+  const pull = async (x,y,handle=few) => {
+    const [px,py] = middle(handle), node = document.elementFromPoint(px,py);
+    const mouse = (type,clientX,clientY) => node?.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,detail:1,clientX,clientY}));
+    mouse('mousedown',px,py);
+    tracker.drag((px+x)/2,(py+y)/2); tracker.drag(x,y);
+    const before = box(handle);
+    tracker.drop();
+    if (handle!==few) {
+      const smooth = handle.getAnimations().some(a => a.effect.getKeyframes().some(k => k.translate));
+      check('the turn begins at the held tile unless motion is reduced',still ? !smooth : smooth && isAt(handle,before));
+    }
+    mouse('mouseup',x,y); mouse('click',x,y);
+    await until(atRest);
+  };
+  const corner = edge => last('place')?.edge===edge && last('place').corner==='tr' && last('place').x===0 && last('place').y===0 && goal().right===innerWidth && goal().top===0;
+  await pull(innerWidth-24,30);
+  check('sliding up the right edge keeps a vertical tab at the corner',corner('r') && small(48,60) && counted());
+  await pull(innerWidth-260,210);
+  check('pulling away releases the tab',!last('place')?.edge && small(56,56) && goal().right<innerWidth && goal().top>0);
+  await pull(innerWidth-260,28);
+  check('touching the top docks horizontally',last('place')?.edge==='t' && goal().top===0 && small(60,48) && counted());
+  await pull(innerWidth-30,24);
+  check('sliding right keeps a horizontal tab at the same corner',corner('t') && small(60,48) && counted() && count('place')===4 && count('tuck')===1);
+  await wait(520); press(...middle(few)); await turned(); await until(atRest);
+  check('the top tab opens across the screen',last('tuck')?.on===false && goal().height===58 && goal().top===0 && goal().right===innerWidth && box(second).x-box(first).x===49 && box(first).y===box(second).y && [first,second].every(clickable) && selected(second));
+
+  await pull(innerWidth-29,210,second);
+  check('the held tile stays under the pointer after turning',last('place').edge==='r' && Math.abs(middle(second)[1]-210)<=1 && clickable(second) && selected(second));
+  tracker.tuck(true); await turned();
+  await pull(280,240); await pull(24,innerHeight-160);
+  check('a bottom-anchored left tab',last('place').edge==='l' && goal().left===0 && counted());
+  const trees = planted(...[...'abcdefghijklmnop'].map(letter => letter+'oak'));
+  show(threadsOf(trees),{projects:trees,here:trees[0].name});
+  tracker.tuck(false); await turned(); await until(atRest);
+  const list = $('.icons');
+  check('a tall stack scrolls and keeps the ring on the selected project',list.scrollHeight>list.clientHeight && selected($('.p')) && inside(goal()));
+  list.scrollTop = list.scrollHeight;
+  const tree = $$('.p').at(-1);
+  await openCard(tree); await until(atRest);
+  check('the last project opens inward on the left',clickable(tree) && isShown($('.fan')) && box($('.fan')).left>=58 && inside(goal()) && clickable($('.hit')) && clickable(tuck));
+  list.scrollTop -= 49;
+  await until(() => text('.name span')===trees.at(-2).name); await arrived();
+  check('scrolling under a resting pointer updates the card',text('.name span')===trees.at(-2).name);
+  list.scrollTop = list.scrollHeight;
+  await leave(); await until(atRest);
+  await pull(890,310,tree);
+  check('pulling a scrolled stack away keeps the held tile under the pointer',!last('place').edge && goal().height===58 && middle(tree).every((n,i) => Math.abs(n-[890,310][i])<=1));
+  await pull(innerWidth-29,510,tree);
+  check('turning the long row back to the side reveals the held project',last('place').edge==='r' && clickable(tree) && Math.abs(middle(tree)[1]-510)<=1);
+  tracker.tuck(true); await turned();
+  await pull(innerWidth-95,250); await pull(innerWidth,0);
+  check('a fast diagonal reaches the right side first',corner('r') && small(48,60));
+  await pull(innerWidth-300,95); await pull(innerWidth,0);
+  check('a fast diagonal reaches the top first',corner('t') && small(60,48));
   // ---- part place
   const few = $('.few'), ring = $('.ring'), badge = $('.few b'), tools = () => [$('.tuck'),$('.find')];
   const mouse = (type,node,x,y) => node?.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,detail:1,clientX:x,clientY:y}));
@@ -1782,27 +1879,25 @@
   // Where he lets go.
   grow(); tracker.tuck(true); await turned();
   for (const [corner,gx,gy] of [['tr',200,130],['tl',7,200],['bl',250,31],['br',33,44]]) {
+    await carry('tl',150,150);
     const places = count('place');
     await carry(corner,gx,gy);
     check('in the quarter '+corner,put()===[corner,gx,gy].join() && count('place')===places+1 && gaps(corner)===[gx,gy].join() && isAt(few,goal()) && isHot());
     await carry(corner,-500,-500);
-    // At the top right that is where it snaps to.
-    // At the page's end it stays further away, or its shadow would be cut off.
-    const least = corner[0]==='b' ? '6,30' : '6,6';
-    check('inside the page, '+corner,corner==='tr' ? gaps(corner)==='14,6' : put()===corner+','+least && gaps(corner)===least && isAt(surface,goal()));
     await until(atRest);
+    check('flush on both edges, '+corner,put()===corner+',0,0' && corner.includes(last('place').edge) && gaps(corner)==='0,0' && isAt(surface,goal()));
     const r = box(badge), takes = (px,py) => document.elementFromPoint(px,py)?.closest('.few')===few && last('hot').rects.some(h => px>=h.x && px<h.x+h.width && py>=h.y && py<h.y+h.height);
-    check('its badge is in the page and takes clicks, '+corner,isShown(badge) && isInPage(r) && r.right===goal().right+6 && takes(r.right-2,r.y+11) && takes(r.x+11,r.y+2));
+    check('its badge is in the page and takes clicks, '+corner,isShown(badge) && isInPage(r) && (corner[1]==='l' ? r.right===goal().right+6 : r.left===goal().left-6) && takes(r.right-2,r.y+11) && takes(r.x+11,r.y+2));
   }
-  const [bx,by] = [box(badge).right-2,box(badge).y+8]; held = hold(bx,by); drag(bx-10,by-10); await arrived();
+  const [bx,by] = [box(badge).left+2,box(badge).y+8]; held = hold(bx,by); drag(bx-10,by-10); await arrived();
   check('by the part of its badge that sticks out it follows him too',isPulled() && isMoved(-10,-10));
   drag(bx,by); letGo(held,bx,by); await until(atRest);
   const [cx,cy] = middle(few); held = hold(cx,cy); drag(cx-9000,cy); drag(cx-9000,cy-90);
-  check('it never leaves the page on the way',box(surface).x===6 && box(surface).y===goal().y-90);
+  check('it never leaves the page on the way',box(surface).x===0 && box(surface).y===goal().y-90);
   drag(cx-9000,cy+9000);
-  check('nor comes closer to its end than 30 px',box(surface).x===6 && box(surface).bottom===innerHeight-30);
+  check('it can reach the bottom edge',box(surface).x===0 && box(surface).bottom===innerHeight);
   letGo(held,cx-9000,cy+9000);
-  check('and stays there',put()==='bl,6,30');
+  check('and stays there',put()==='bl,0,0');
   for (const [gx,gy] of [[14,6],[30,22],[6,6],[14,30]]) {
     await carry('tl',100,100); await carry('tr',gx,gy);
     const mine = last('place');
@@ -1862,11 +1957,11 @@
   tracker.leave(); grow(); await until(atRest);
   // It gets wider than there is room for, and he lets go without another move.
   [x,y] = middle($('.p')); held = hold(x,y); drag(-900,y+20);
-  check('at the left edge',box(surface).x===6);
+  check('at the left edge',box(surface).x===0);
   grow({problem:"Can't read Orca"});
   const over = box(surface).x;
   letGo(held,-900,y+20);
-  check('a problem at the edge does not take it off the page',over<0 && put()==='tl,6,'+goal().y && gaps('tl').startsWith('6,') && isInPage(goal()));
+  check('a problem at the edge does not take it off the page',over<0 && last('place').edge==='l' && goal().x===0 && isInPage(goal()));
   await until(atRest);
   check('and it glides back in',isAt(surface,goal()));
   tracker.leave(); grow(); await carry('tr',264,236); await leave();

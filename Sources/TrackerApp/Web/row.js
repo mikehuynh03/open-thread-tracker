@@ -195,7 +195,7 @@ window.tracker = (() => {
     const threads = threadsFor(name);
     if (!threads.length || tucked || state.problem || name === project?.name) return;
     // The middle, because the icon may still nod or give.
-    const middle = name => { const r = rect(icons.get(name)); return r.x+r.width/2; };
+    const middle = name => { const r = rect(icons.get(name)); return shape.vertical ? r.y+r.height/2 : r.x+r.width/2; };
     const x = middle(name), direction = project ? Math.sign(x-middle(project.name)) : 0;
     closeCard(direction);
     project = state.projects.find(p => p.name === name);
@@ -246,6 +246,11 @@ window.tracker = (() => {
   // Does the line he moves along meet the edge between the row and the photos?
   function headsForCard() {
     const r = shape.row(), edge = shape.up ? r.top : r.bottom, dx = at.x-from.x, dy = at.y-from.y;
+    if (shape.vertical) {
+      if ((shape.left ? dx : -dx) <= .12*Math.abs(dy)) return false;
+      const y = at.y+((shape.left ? r.right : r.left)-at.x)*dy/dx;
+      return y >= r.top && y <= r.bottom;
+    }
     if ((shape.up ? -dy : dy) <= .12*Math.abs(dx)) return false;
     const x = at.x+(edge-at.y)*dx/dy;
     return x >= r.left && x <= r.right;
@@ -715,8 +720,10 @@ window.tracker = (() => {
     }
     const hot = hanging.map(mine => mine.place);
     if (!surface.hidden) hot.unshift(r);
-    // It sticks out of the collapsed icon by 6 px.
-    if (tucked && !surface.hidden && !badge.hidden) hot.push(new DOMRect(r.right+6-badge.offsetWidth,r.top-6,badge.offsetWidth,badge.offsetHeight));
+    if (tucked && !surface.hidden && !badge.hidden) {
+      // Its offset is relative to the tab, even while the rest of the row folds into it.
+      hot.push(new DOMRect(r.x+badge.offsetLeft,r.y+badge.offsetTop,badge.offsetWidth,badge.offsetHeight));
+    }
     if (spot) hot.push(spot);
     post('hot',{rects:hot.map(r => r.toJSON())});
   }
@@ -775,6 +782,10 @@ window.tracker = (() => {
     const r = shape.row();
     return !surface.hidden && x>=r.left && x<r.right && y>=r.top && y<r.bottom;
   }
+
+  $('.icons').onscroll = () => {
+    if (at && !tucked && surface.matches('.scrolling')) pointer(at.x,at.y);
+  };
 
   function pointer(x,y) {
     if (shape.isPulled) return;
@@ -881,7 +892,7 @@ window.tracker = (() => {
     }
     fromCorner().forEach((button,place) => {
       // How far it is to the middle of the collapsed icon, and how long it waits before it goes there.
-      button.style.setProperty('--in', (shape.left ? -1 : 1)*(place*49+1)+'px');
+      button.style.setProperty('--in', (forward() ? -1 : 1)*(place*49+(shape.docked ? -1 : 1))+'px');
       button.style.setProperty('--late', (icons.size-1-place)*14+'ms');
     });
     if (!held || going) moveRing();
@@ -920,9 +931,11 @@ window.tracker = (() => {
   }
 
   // The icons, from the side where the row hangs.
+  function forward() { return shape.vertical ? !shape.up : shape.left; }
+
   function fromCorner() {
     const row = [...surface.querySelectorAll('.p')];
-    return shape.left ? row : row.reverse();
+    return forward() ? row : row.reverse();
   }
 
   function moveRing() {
@@ -931,7 +944,7 @@ window.tracker = (() => {
     const place = fromCorner().indexOf(icons.get(name));
     for (const button of icons.values()) button.ariaCurrent = button.dataset.pj === name && !state.problem ? 'true' : null;
     ring.toggleAttribute('hidden', place < 0 || !!state.problem);
-    const to = 'translateX('+(shape.left ? 49 : -49)*place+'px)';
+    const to = (shape.vertical ? 'translateY(' : 'translateX(')+(forward() ? 49 : -49)*place+'px)';
     if (ring.style.transform !== to) {
       // It glides when he goes to another project. When only the row changed, it jumps along with its icon.
       ring.style.transitionProperty = here === name ? 'opacity' : '';
@@ -955,29 +968,42 @@ window.tracker = (() => {
   }
 
   function size(news) {
-    const row = icons.size ? icons.size*49-9 : 0;
-    // The tools stay in while he pulls, or the icons would jump when they have to come out on the other side.
-    const open = !tucked && !state.problem && (!row || isHeld() && !shape.isPulled);
-    surface.classList.toggle('open',open);
-    surface.style.setProperty('--icons',row+'px');
-    // Icons that came while he held the row are at their places at once, so the surface has to be there too.
-    const jump = news || icons.size > iconCount && 'width';
-    iconCount = icons.size;
-    let width = 18+row+(state.problem ? problem.offsetWidth : open ? 80 : 0), height = rowHeight;
-    if (tucked) width = height = 56;
-    // Two photos, or a long name beside the tools and the icons.
-    shape.hang(tucked ? 0 : Math.max(516,280+row));
+    const vertical = shape.vertical, row = icons.size ? icons.size*49-9 : 0;
     // They are gone while he pulls, and come out again where he lets go.
     const hangs = mine => !shape.isPulled && !isInSight(mine);
     for (const mine of hanging) if (!notes.has(mine) || !hangs(mine)) { mine.node.remove(); mine.place = null; }
     hanging = [...notes].filter(hangs);
+    const space = hanging.length && shapeGap-noteGap+hanging.length*(noteHeight+noteGap);
+    const reserve = 18+80+14+space;
+    const span = vertical ? Math.min(row,Math.max(40,innerHeight-reserve)) : row;
+    surface.style.setProperty('--last-icon',(row-40)+'px');
+    surface.classList.toggle('scrolling',span < row);
+    // The tools stay in while he pulls, or the icons would jump when they have to come out on the other side.
+    const open = !tucked && !state.problem && (!row || isHeld() && !shape.isPulled);
+    surface.classList.toggle('open',open);
+    surface.style.setProperty('--icons',span+'px');
+    // Icons that came while he held the row are at their places at once, so the surface has to be there too.
+    const jump = news || icons.size > iconCount && 'width';
+    iconCount = icons.size;
+    let width = vertical ? rowHeight : 18+row, height = vertical ? 18+span : rowHeight;
+    if (tucked) {
+      width = !shape.docked ? 56 : vertical ? 48 : 60;
+      height = !shape.docked ? 56 : vertical ? 60 : 48;
+    } else if (state.problem) {
+      width += problem.offsetWidth;
+      height = Math.max(height,rowHeight);
+    } else if (open) {
+      if (vertical) height += 80;
+      else width += 80;
+    }
+    shape.hang(tucked ? 60 : vertical ? reserve+span : Math.max(516,280+row),tucked ? 60 : 18+span);
     // No note moves while he points at one, and then the shape ends above them. Tucked away, only Swift would know that he does.
     const stay = isOnNote() || tucked && !surface.matches('.turning');
-    const space = hanging.length && shapeGap-noteGap+hanging.length*(noteHeight+noteGap), free = shape.free();
+    const free = shape.free();
     const two = !!fan && fan.children.length > 1, unfolded = fan ?? finder;
-    let limit = Math.max(0,stay ? Math.min(...hanging.map(noteAway))-shapeGap-rowHeight : free.height-space);
+    let limit = Math.max(0,stay ? Math.min(...hanging.map(noteAway))-shapeGap-(vertical ? 0 : rowHeight) : free.height-space);
     // Beside the icons there is only space for the name over two photos. At the bottom he wants it in the upper left corner.
-    line = !fan || two && !shape.up ? 0 : shape.up ? 40 : 32;
+    line = !fan || two && !shape.up && !vertical ? 0 : shape.up || vertical ? 40 : 32;
     if (line > limit) line = 0;
     limit -= line;
     surface.classList.toggle('named',two || !!line);
@@ -989,7 +1015,7 @@ window.tracker = (() => {
     }
     if (unfolded) {
       // From left to right: margin, name, gap, tools, icons, margin.
-      const withName = two && !line ? 21+named.offsetWidth+12+80+row+9 : 0;
+      const withName = !vertical && two && !line ? 21+named.offsetWidth+12+80+row+9 : 0;
       width = Math.min(free.width,Math.max(width,finder ? 440 : two ? 516 : 334,withName));
       unfolded.style.width = width+'px';
       unfolded.style.maxHeight = limit+'px';
@@ -1002,9 +1028,12 @@ window.tracker = (() => {
         newUndo = null;
         // From the row's outer corner like the photos, so it stays with them while the surface is still on its way.
         if (line) named.style.width = width+'px';
-        if (line && shape.up) named.style.bottom = rowHeight+fan.offsetHeight+'px';
+        if (line && shape.up) named.style.bottom = (vertical ? 0 : rowHeight)+fan.offsetHeight+'px';
       } else cut();
-      height += line+unfolded.offsetHeight;
+      if (vertical) {
+        width += rowHeight;
+        height = Math.max(height,line+unfolded.offsetHeight);
+      } else height += line+unfolded.offsetHeight;
     }
     const isNew = shape.resize(width,height,tucked ? news : jump);
     const moved = hang(stay,news);
@@ -1019,7 +1048,7 @@ window.tracker = (() => {
     const unfolded = fan ?? finder, scroller = fan ?? rows;
     if (!unfolded || isHis && scroller.scrollTop === (scroller.scrolled ?? 0)) return;
     scroller.scrolled = scroller.scrollTop;
-    const {x,y,bottom} = shape.beside(rowHeight+(shape.up ? 0 : line),unfolded.offsetWidth,unfolded.offsetHeight);
+    const {x,y,bottom} = shape.content(line,unfolded.offsetWidth,unfolded.offsetHeight);
     const look = (node,part,left,top,high) => {
       const was = part.lies, now = part.lies = high ? {at:[left,part.offsetWidth,top].join(),top:Math.max(top,y),bottom:Math.min(top+high,bottom)} : null;
       // What comes in sight at the edge is as new there as what has moved.
@@ -1057,9 +1086,14 @@ window.tracker = (() => {
     overRow = false;
     // Swift is silent about the pointer while the row is tucked, so its last place is old.
     at = null;
+    const before = shape.docked && !surface.hidden && shape.goal();
     surface.classList.toggle('turning',!surface.hidden);
     surface.classList.toggle('tucked',on);
     draw();
+    if (before) {
+      const after = shape.goal();
+      shape.glide(shape.left ? before.x-after.x : before.right-after.right,shape.up ? before.bottom-after.bottom : before.y-after.y);
+    }
     shape.whenDone(() => {
       surface.classList.remove('turning');
       // The panel gets smaller only now, or it would cut the surface off.

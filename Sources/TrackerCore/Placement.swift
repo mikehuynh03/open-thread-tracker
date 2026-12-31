@@ -7,7 +7,8 @@ private let tabsHeight: CGFloat = 40
 /// downwards, or nil for all of it. The other rectangles are in AppKit's coordinates, where y grows upwards.
 public func panelFrame(screen: CGRect, visible: CGRect, orcaTop: CGFloat?, room: CGRect?) -> CGRect {
     let top = orcaTop.map { $0 - tabsHeight } ?? visible.maxY
-    let page = CGRect(x: screen.minX, y: visible.minY, width: screen.width, height: top - visible.minY)
+    // The Dock can occupy either side as well as the bottom.
+    let page = CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: top - visible.minY)
     guard let room else { return page }
     let width = min(room.width, page.width), height = min(room.height, page.height)
     // Moved back in, not cut off: on a smaller display nothing of it might be left.

@@ -141,3 +141,43 @@ mark,.rw i{pointer-events:none}mark{background:none;color:#ffcf6b}
 .left .fan,.left .finder{right:auto;left:0}.up .fan,.up .finder{top:auto;bottom:58px}
 /* The field stays next to the row while the list gets longer and shorter. */
 .up .finder{flex-direction:column-reverse}
+
+.docked{--tl:22px;--tr:22px;--bl:22px;--br:22px;border-radius:var(--tl) var(--tr) var(--br) var(--bl)}
+.docked.tucked{--tl:17px;--tr:17px;--bl:17px;--br:17px}
+.docked:is(.vertical,.corner).left{--tl:0;--bl:0}
+.docked:is(.vertical,.corner):not(.left){--tr:0;--br:0}
+.docked:is(:not(.vertical),.corner).up{--bl:0;--br:0}
+.docked:is(:not(.vertical),.corner):not(.up){--tl:0;--tr:0}
+.docked .few{width:60px;height:48px}
+.vertical .few{width:48px;height:60px}
+.docked .ground{display:none}
+.docked .stack{width:48px;height:48px;inset:0;margin:auto}
+.docked.tucked:before{opacity:1;transition:none}
+.docked:not(.left) .few b{left:-6px;right:auto}
+.docked:not(.up) .few b{top:auto;bottom:-6px}
+
+.vertical .icons{flex-direction:column}
+.vertical .ring{left:-4.5px;right:auto}
+.vertical.up .ring{top:auto;bottom:-4.5px}
+.vertical .tools{flex-direction:column;top:calc(9px + var(--icons));right:0;left:auto;width:58px;height:80px}
+.vertical.up .tools{flex-direction:column-reverse;top:auto;bottom:calc(9px + var(--icons))}
+.vertical.left .tools{right:auto;left:0}
+.vertical .tool{display:grid;place-items:center;width:40px;height:36px}
+.vertical .tuck svg{rotate:90deg}
+.vertical.left .tuck svg{rotate:-90deg}
+.vertical :is(.fan,.finder,.problem),.vertical.titled .name{right:58px;left:auto;top:0}
+.vertical.left :is(.fan,.finder,.problem),.vertical.left.titled .name{left:58px;right:auto}
+.vertical .fan.titled{top:40px}
+.vertical.titled .name{height:40px;padding-top:8px}
+.vertical.up :is(.fan,.finder,.problem),.vertical.up.titled .name{top:auto;bottom:0}
+.vertical.up .finder{flex-direction:column}
+.vertical{--out:to left;--dark:36px;--full:90px}
+.vertical.left{--out:to right}
+.vertical.titled:not(.up){--dark:36px;--full:90px}
+.vertical.scrolling .icons{height:calc(var(--icons) + 18px);padding:9px;margin:-9px;overflow:auto;scrollbar-width:none}
+.vertical.scrolling .p{flex:none}
+.vertical.scrolling .ring{top:4.5px;left:4.5px;bottom:auto}
+.vertical.scrolling.up .ring{top:calc(4.5px + var(--last-icon))}
+@media(prefers-reduced-motion:no-preference){
+  .vertical.tucked .p{transform:translateY(var(--in)) scale(.35)}
+}

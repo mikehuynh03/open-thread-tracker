@@ -5,13 +5,16 @@ import Synchronization
 public struct Place: Codable, Equatable, Sendable {
     public var corner: String
     public var x, y: Double
+    /// Which of the corner's two edges it docks to, or nil when floating.
+    public var edge: String?
 
-    /// Nil for a corner there isn't, and for numbers that no file can hold.
-    public init?(corner: String, x: Double, y: Double) {
+    public init?(corner: String, x: Double, y: Double, edge: String? = nil) {
         guard ["tr", "tl", "br", "bl"].contains(corner), x.isFinite, y.isFinite else { return nil }
+        if let edge, edge.count != 1 || !corner.contains(edge) { return nil }
         self.corner = corner
         self.x = x
         self.y = y
+        self.edge = edge
     }
 }
 
@@ -64,7 +67,7 @@ public struct Saved: Codable, Equatable, Sendable {
         tabName = try values.decodeIfPresent([String: String].self, forKey: .tabName) ?? [:]
         tucked = try values.decodeIfPresent(Bool.self, forKey: .tucked) ?? false
         // A damaged one is no reason to lose the rest.
-        place = (try? values.decodeIfPresent(Place.self, forKey: .place)).flatMap { Place(corner: $0.corner, x: $0.x, y: $0.y) }
+        place = (try? values.decodeIfPresent(Place.self, forKey: .place)).flatMap { Place(corner: $0.corner, x: $0.x, y: $0.y, edge: $0.edge) }
     }
 }
 

@@ -10,6 +10,17 @@ private let laptopVisible = CGRect(x: 76, y: -1117, width: 1728, height: 1085)
 /// With the Dock at the bottom.
 private let mainAboveDock = CGRect(x: 0, y: 72, width: 1920, height: 978)
 
+@Test(arguments: [true, false])
+func aSideDockKeepsTheTrackerInsideTheUsableScreen(onLeft: Bool) {
+    let visible = CGRect(x: onLeft ? 72 : 0, y: 0, width: 1848, height: 1050)
+    let page = panelFrame(screen: main, visible: visible, orcaTop: nil, room: nil)
+    #expect(page == visible)
+    let room = CGRect(x: onLeft ? 0 : main.width - 102, y: 40, width: 102, height: 240)
+    let panel = panelFrame(screen: main, visible: visible, orcaTop: main.maxY, room: room)
+    #expect(onLeft ? panel.minX == visible.minX : panel.maxX == visible.maxX)
+    #expect(panel.maxY == main.maxY - 40 - room.minY)
+}
+
 @Test(arguments: [
     (main, mainVisible, main.maxY, 1040),
     (main, mainVisible, mainVisible.maxY, 1010),

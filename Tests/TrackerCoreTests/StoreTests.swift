@@ -40,16 +40,26 @@ private func names(in folder: URL) -> [String] { ((try? FileManager.default.cont
     #expect(names(in: folder) == ["state.json"])
 }
 
+@Test func aSavedPlaceWithoutAnEdgeStillFloats() throws {
+    let data = Data(#"{"place":{"corner":"bl","x":0,"y":12.5}}"#.utf8)
+    let saved = try JSONDecoder().decode(Saved.self, from: data)
+    #expect(saved.place == Place(corner: "bl", x: 0, y: 12.5))
+}
+
 @Test(arguments: ["tr", "tl", "br", "bl"])
 func aSavedPlaceComesBackTheSame(corner: String) throws {
-    let store = Store(folder: folder()), place = Place(corner: corner, x: 6, y: 512.25)
-    #expect(place != nil)
-    try store.save(Saved(place: place))
-    #expect(try store.load().place == place)
+    let store = Store(folder: folder())
+    for edge in [nil, String(corner.prefix(1)), String(corner.suffix(1))] {
+        let place = try #require(Place(corner: corner, x: 6, y: 512.25, edge: edge))
+        #expect(place.edge == edge)
+        try store.save(Saved(place: place))
+        #expect(try store.load().place == place)
+    }
 }
 
 @Test(arguments: [
     #"{"corner":"middle","x":1,"y":2}"#, #"{"corner":"TR","x":1,"y":2}"#, #"{"corner":7,"x":1,"y":2}"#, #"{"corner":"tl","x":"1","y":2}"#,
+    #"{"corner":"tl","x":0,"y":2,"edge":"r"}"#, #"{"corner":"br","x":1,"y":0,"edge":42}"#,
     #"{"corner":"tl","x":1}"#, "{}", "[]", #""tl""#, "null",
 ])
 func aDamagedPlaceIsTheUsualOneAndTheRestStays(place: String) throws {
@@ -64,6 +74,9 @@ func aDamagedPlaceIsTheUsualOneAndTheRestStays(place: String) throws {
     #expect(Place(corner: "", x: 1, y: 2) == nil)
     #expect(Place(corner: "tl", x: .nan, y: 2) == nil)
     #expect(Place(corner: "tl", x: 1, y: .infinity) == nil)
+    #expect(Place(corner: "tl", x: 1, y: 2, edge: "b") == nil)
+    #expect(Place(corner: "tl", x: 1, y: 2, edge: "tl") == nil)
+    #expect(Place(corner: "tl", x: 1, y: 2, edge: "") == nil)
 }
 
 @Test func contentThatCannotBeDecodedIsPutAsideAndTheAppStartsEmpty() throws {
