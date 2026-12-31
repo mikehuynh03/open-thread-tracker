@@ -15,8 +15,9 @@ http.createServer((q, r) => {
   let text = '';
   q.on('data', part => { text += part; }).on('end', () => {
     if (!q.url.startsWith('/v1/messages') || q.url.includes('count_tokens')) { r.writeHead(q.url.includes('count_tokens') ? 200 : 404, {'content-type':'application/json'}); return r.end('{"input_tokens":10}'); }
-    const body = JSON.parse(text), last = JSON.stringify(body.messages.at(-1)), usage = {input_tokens:10, output_tokens:10};
-    const answer = !body.tools?.length ? '{"title":"Plan the bean garden"}' : last.includes('question') ? 'The seed list is ready.\n\nFor you: Plant the beans now? (Plant / Wait)' : 'Done.\n\nFor you: nothing';
+    const body = JSON.parse(text), usage = {input_tokens:10, output_tokens:10};
+    const isPond = text.includes('count the fish');
+    const answer = !body.tools?.length ? `{"title":"${isPond ? 'Count the fish' : 'Plan the bean garden'}"}` : isPond ? 'There are 14 fish in the pond.\n\nFor you: nothing' : 'The seed list is ready.\n\nFor you: Plant the beans now? (Plant / Wait)';
     const message = {id:'msg_'+Date.now(), type:'message', role:'assistant', model:body.model, content:[], stop_reason:null, usage};
     if (!body.stream) { r.writeHead(200, {'content-type':'application/json'}); return r.end(JSON.stringify({...message, content:[{type:'text', text:answer}], stop_reason:'end_turn'})); }
     r.writeHead(200, {'content-type':'text/event-stream'});
@@ -70,6 +71,7 @@ try {
   }
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({hasCompletedOnboarding:true, theme:'dark', customApiKeyResponses:{approved:['made-up-key-for-tests'.slice(-20)], rejected:[]}, projects}));
 
+  await ps('(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1');
   for (const [name, words] of [['garden', 'a question about the beans'], ['pond', 'count the fish']]) {
     spawn('cmd', ['/c', 'start', `"${name}"`, 'cmd', '/k', `claude "${words}"`], {cwd:path.join(work, name), env, shell:false, windowsVerbatimArguments:true, stdio:'ignore'});
     await pause(12000);
