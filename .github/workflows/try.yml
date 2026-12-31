@@ -12,3 +12,13 @@ jobs:
         with: { persist-credentials: false }
       - run: npx -y agent-browser@0.42.0 install
       - run: bash Tests/PageChecks/run.sh
+  ends:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    permissions: { actions: read, contents: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: gh run download 52909619973 -n app -D app
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: node Tests/try/ends.mjs
