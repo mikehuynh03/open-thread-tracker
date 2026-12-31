@@ -101,7 +101,15 @@ public struct Store: Sendable {
 
     public func save(_ saved: Saved) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try JSONEncoder().encode(saved).write(to: file, options: .atomic)
+        let data = try JSONEncoder().encode(saved)
+        #if os(Windows)
+        // While another program reads the file, as one that looks for viruses does with each new one, Windows lets nothing take its place.
+        for _ in 0..<20 {
+            if (try? data.write(to: file, options: .atomic)) != nil { return }
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        #endif
+        try data.write(to: file, options: .atomic)
     }
 }
 

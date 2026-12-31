@@ -1,6 +1,9 @@
 #if !os(macOS)
 import Foundation
 import Testing
+#if os(Windows)
+import WinSDK
+#endif
 @testable import TrackerCore
 
 @Test(arguments: [
@@ -144,6 +147,22 @@ private let system = "C:/Windows/System32/"
 /// What Claude Code 2.1.358 wrote, and it named 1798693198694 ms as its own start.
 @Test func aStartInWindowsOwnTimeIsRead() throws {
     #expect(abs(try #require(startTime(ticks: "134431667984465372")).timeIntervalSince1970 - 1_798_693_198.4465) < 0.001)
+}
+
+@Test func aSaveWaitsForAProgramThatReadsTheFile() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "tracker-\(UUID().uuidString)"), store = Store(folder: folder)
+    try store.save(Saved())
+    let reader = nativePath(folder.appending(path: "state.json")).withCString(encodedAs: UTF16.self) {
+        CreateFileW($0, GENERIC_READ, DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING), 0, nil)
+    }
+    try #require(reader != INVALID_HANDLE_VALUE)
+    let number = UInt(bitPattern: reader)
+    Thread.detachNewThread {
+        Thread.sleep(forTimeInterval: 0.05)
+        CloseHandle(HANDLE(bitPattern: number))
+    }
+    try store.save(Saved(tucked: true))
+    #expect(try store.load() == Saved(tucked: true))
 }
 
 @Test func onePathHasOneSpellingOnWindows() throws {

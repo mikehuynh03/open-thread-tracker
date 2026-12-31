@@ -139,6 +139,18 @@ const checks = {
     if (isWindows) assert.equal(await ps('[W.U]::GetForegroundWindow()'), before, 'the window he came from has it again');
     await away();
   },
+  async 'a click into another window ends Find, and stays there'() {
+    await pointer.to(...await place('.p[data-pj=pond]'));
+    await pointer.to(...await place('.tool.find'));
+    await pointer.click();
+    await until('the box', `document.activeElement?.type === 'search' && document.hasFocus()`);
+    await away();
+    const there = isWindows && await ownerAt(pointer.at.x, pointer.at.y);
+    await pointer.click();
+    await until('no box', `!document.querySelector('.finder:not([inert])')`);
+    await until('no keyboard', `!document.hasFocus()`);
+    if (isWindows) assert.equal(+await ps('$p = 0; [W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(), [ref]$p) | Out-Null; $p'), there, 'the window he clicked has the keyboard');
+  },
   async 'the right-click menu takes a session off the page'() {
     await pointer.to(...await place('.p[data-pj=pond]'));
     await pointer.to(...await place('.fan .photo'));

@@ -86,27 +86,21 @@ TrackerRaise tracker_raise(const int32_t *processes, int32_t count, const char *
     return front(window) ? TrackerRaised : TrackerRefused;
 }
 
-typedef struct {
-    HWND row, next;
-} Below;
-
 static BOOL CALLBACK below(HWND window, LPARAM parameter) {
-    Below *search = (Below *)parameter;
     // Apps that sleep, and those on another virtual desktop, have windows that only seem to be in sight.
     DWORD cloaked = 0;
     DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
-    if (window == search->row || cloaked || !counts(window) || IsIconic(window) || GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_NOACTIVATE) return TRUE;
-    search->next = window;
+    // The row itself never takes the keyboard while nothing is typed there.
+    if (cloaked || !counts(window) || IsIconic(window) || GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_NOACTIVATE) return TRUE;
+    *(HWND *)parameter = window;
     return FALSE;
 }
 
-void tracker_give_back(uint32_t row) {
+void tracker_give_back(void) {
     // Without any window the desktop takes it.
-    Below search = {.row = (HWND)(ULONG_PTR)row, .next = GetShellWindow()};
-    // He may have gone to another window himself by now.
-    if (GetForegroundWindow() != search.row) return;
-    EnumWindows(below, (LPARAM)&search);
-    if (search.next) front(search.next);
+    HWND window = GetShellWindow();
+    EnumWindows(below, (LPARAM)&window);
+    if (window) front(window);
 }
 
 int32_t tracker_front(void) {

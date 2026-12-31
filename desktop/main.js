@@ -26,7 +26,7 @@ const types = {html:'text/html', css:'text/css', js:'text/javascript', jpg:'imag
 const titleBar = 40;
 
 let window, host, tray, menu, ending = false;
-let isLoaded = false, isClear = true, isPressed = false, isTyping = false, isIgnoring;
+let isLoaded = false, isClear = true, isPressed = false, isTyping = false, isGivingBack = false, isIgnoring;
 let state, tucked = false, held = false, place = null, orca, room = {}, hot = [], pulled;
 
 const tell = message => { if (host?.stdin.writable) host.stdin.write(JSON.stringify(message)+'\n'); };
@@ -81,16 +81,14 @@ function watch() {
   if (ignore) call('leave'); else call('pointer', x-at.x, y-at.y);
 }
 
-const windowNumber = () => window.getNativeWindowHandle().readUInt32LE();
-
 function type(on) {
   isTyping = on;
   if (isLinux) return tell({type:'typing', on});
-  if (on) { window.setFocusable(true); window.focus(); }
-  // Electron would give it to any window that happens to come next, even one that nobody sees. A window that can't have the keyboard isn't told
-  // that it lost it, and its page would go on as if it had it. So that waits for `blur`.
-  else if (window.isFocused()) tell({type:'typing', on, window:windowNumber()});
-  else window.setFocusable(false);
+  isGivingBack = !on && window.isFocused();
+  // A window that can't have the keyboard isn't told that it lost it, and its page would go on as if it had it. So it loses it first.
+  if (isGivingBack) return window.blur();
+  window.setFocusable(on);
+  if (on) window.focus();
 }
 
 function showMenu(name) {
@@ -165,7 +163,7 @@ function startHost() {
   const again = () => { if (!isOver && !ending) { isOver = true; setTimeout(startHost, 1000); } };
   host.on('error', again);
   host.on('exit', again);
-  if (isLinux) tell({type:'window', window:windowNumber()});
+  if (isLinux) tell({type:'window', window:window.getNativeWindowHandle().readUInt32LE()});
   cut();
 }
 
@@ -214,7 +212,11 @@ function open() {
   // He clicked into another window, so the keyboard is no longer the row's.
   window.on('blur', () => {
     if (isTyping) { isTyping = false; call('stopTyping'); }
-    if (isWindows) window.setFocusable(false);
+    if (!isGivingBack) return;
+    isGivingBack = false;
+    window.setFocusable(false);
+    // Electron gave it to any window that happened to come next, even one that nobody sees.
+    tell({type:'typing', on:false});
   });
   window.on('close', () => { ending = true; });
   if (isWindows) {

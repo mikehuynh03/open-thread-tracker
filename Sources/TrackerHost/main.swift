@@ -210,8 +210,7 @@ final class Host {
             type(message.on == true)
         #elseif os(Windows)
         case "typing":
-            let row = message.window ?? 0
-            Task.detached { tracker_give_back(row) }
+            Task.detached { tracker_give_back() }
         #endif
         case "tuck":
             isTucked = message.on ?? false
