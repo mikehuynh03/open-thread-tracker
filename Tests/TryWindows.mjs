@@ -56,8 +56,6 @@ const click = () => ps('[W.U]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Millisec
 
 let recorder, tracker;
 try {
-  // To tell a time on the clock here from one in UTC.
-  execSync('tzutil /s "Tokyo Standard Time"');
   execSync('npm install -g @anthropic-ai/claude-code@2.1.358', {stdio:'inherit'});
   const root = execSync('npm root -g', {encoding:'utf8'}).trim(), work = path.join(home, 'work');
   const claude = fs.readdirSync(root, {recursive:true}).map(String).filter(name => /claude\.exe$/i.test(name));
