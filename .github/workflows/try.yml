@@ -5,13 +5,19 @@ permissions:
   contents: read
 jobs:
   page:
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4, 5] }
     runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: npx -y agent-browser@0.42.0 install
-      - run: bash Tests/PageChecks/run.sh
+      - run: |
+          sed -i '' 's/^for part in .*; do$/for part in ${{ matrix.part }}; do/' Tests/PageChecks/run.sh
+          grep -n 'for part in' Tests/PageChecks/run.sh
+          bash Tests/PageChecks/run.sh
   ends:
     runs-on: windows-2025
     timeout-minutes: 8
