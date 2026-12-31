@@ -774,6 +774,7 @@ func aSessionIsReopenedInTheClosestWorktree(worktrees: [(String, String)], last:
     #expect(gone.calls + homeless.calls == [])
 }
 
+#if !os(Windows)
 @Test func aQuoteInThePathReachesTheShellAsItIs() async throws {
     let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "it's $HOME; \"here\" \(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -787,6 +788,16 @@ func aSessionIsReopenedInTheClosestWorktree(worktrees: [(String, String)], last:
     #expect(await editor.actions.open("a") == .copied)
     #expect(editor.others.calls.withLock { $0.first?.hasSuffix(" | \(command)") } == true)
 }
+#else
+@Test func aQuoteInThePathReachesTheShellAsItIs() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "it's ’quoted’ $HOME; (here) \(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let command = resumeCommand("a", in: nativePath(folder))
+    let ran = try runCommand("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+                             ["-NoProfile", "-Command", "function claude { [Console]::Out.Write((Split-Path -Leaf $PWD).Length.ToString() + ' ' + ($args -join ' ')) }; \(command)"], timeout: 30)
+    #expect(String(decoding: ran.output, as: UTF8.self) == "\(folder.lastPathComponent.utf16.count) --resume a")
+}
+#endif
 
 // MARK: Answering
 

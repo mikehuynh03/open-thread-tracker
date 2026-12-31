@@ -1,3 +1,5 @@
+// The stand-ins are shell scripts. `aCommandRunsOnWindows` checks what is different there.
+#if !os(Windows)
 import Foundation
 import Testing
 import TrackerCore
@@ -140,3 +142,4 @@ private struct FakeCommand {
         for try await status in group { #expect(status == 0) }
     }
 }
+#endif

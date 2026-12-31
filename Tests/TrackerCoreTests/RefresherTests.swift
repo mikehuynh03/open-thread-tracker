@@ -461,7 +461,7 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
     #expect(await garden.pass(after: 15)?.problem == "Can't read Orca")
 }
 
-@Test func aFileThatFailedToLoadIsNeverSavedOver() async throws {
+@Test(.enabled(if: canForbid)) func aFileThatFailedToLoadIsNeverSavedOver() async throws {
     let garden = try Garden(saved: Saved(statusLine: ["old": "Kept"]))
     let file = garden.folder.appending(path: "data/state.json")
     try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
@@ -505,7 +505,7 @@ private func remembered(_ ids: String...) -> Saved {
     #expect(try garden.onDisk == saved)
 }
 
-@Test func nothingIsForgottenWhenAnythingCouldNotBeRead() async throws {
+@Test(.enabled(if: canForbid)) func nothingIsForgottenWhenAnythingCouldNotBeRead() async throws {
     let all = remembered("a", "b", "gone")
     let garden = try Garden(saved: all)
     garden.set { $0.now = .now }
@@ -533,7 +533,7 @@ private func remembered(_ ids: String...) -> Saved {
     #expect(try garden.onDisk == remembered("a", "b"))
 }
 
-@Test func anOpenSessionThatCannotBeReadIsNotShownAsItWas() async throws {
+@Test(.enabled(if: canForbid)) func anOpenSessionThatCannotBeReadIsNotShownAsItWas() async throws {
     let garden = try Garden()
     try garden.open(1, "a")
     try garden.write("a", (0, true, "Dig"), (5, false, asks))
@@ -641,7 +641,7 @@ private func remembered(_ ids: String...) -> Saved {
     #expect(try hasPicture(await garden.pass()))
 }
 
-@Test func whatWasReadInAFailedPassShowsInTheNextGoodOne() async throws {
+@Test(.enabled(if: canForbid)) func whatWasReadInAFailedPassShowsInTheNextGoodOne() async throws {
     let garden = try Garden()
     try garden.open(1, "a")
     try garden.open(2, "b")

@@ -3,6 +3,11 @@ import Foundation
 #if canImport(os)
 import os
 #endif
+#if canImport(Glibc)
+import Glibc
+#elseif os(Windows)
+import WinSDK
+#endif
 
 /// What differs between macOS, Linux and Windows, apart from processes.
 public enum Platform {
@@ -43,6 +48,18 @@ func isSameFolder(_ one: Substring, _ other: Substring) -> Bool {
     one.lowercased() == other.lowercased()
     #else
     one == other
+    #endif
+}
+
+/// Whether there surely is no such file. `fileExists` says no as well to one that he may not see.
+func isMissing(_ file: URL) -> Bool {
+    #if os(Windows)
+    var info = WIN32_FILE_ATTRIBUTE_DATA()
+    guard !nativePath(file).withCString(encodedAs: UTF16.self, { GetFileAttributesExW($0, GetFileExInfoStandard, &info) }) else { return false }
+    return [DWORD(ERROR_FILE_NOT_FOUND), DWORD(ERROR_PATH_NOT_FOUND)].contains(GetLastError())
+    #else
+    var info = stat()
+    return stat(file.path, &info) != 0 && errno == ENOENT
     #endif
 }
 

@@ -27,7 +27,7 @@ let package = Package(
         ]),
         .executableTarget(name: "tracker-host", dependencies: ["TrackerCore", "CTracker"], path: "Sources/TrackerHost"),
         .executableTarget(name: "tracker-dump", dependencies: ["TrackerCore"], path: "Sources/TrackerDump"),
-        .testTarget(name: "TrackerCoreTests", dependencies: ["TrackerCore"], resources: [.copy("Fixtures")]),
+        .testTarget(name: "TrackerCoreTests", dependencies: ["TrackerCore", .product(name: "SwiftToolchainCSQLite", package: "swift-toolchain-sqlite")], resources: [.copy("Fixtures")]),
     ]
 )
 #endif

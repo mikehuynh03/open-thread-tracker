@@ -74,4 +74,42 @@ private func sleeper(_ variables: [String: String]) throws -> Process {
     #expect(try reader.process(pid) == nil)
 }
 #endif
+
+#if os(Windows)
+private let system = "C:/Windows/System32/"
+
+@Test func aCommandRunsOnWindows() throws {
+    let ran = try runCommand(system + "cmd.exe", ["/d", "/c", "echo hi& exit 3"], timeout: 10)
+    #expect(String(decoding: ran.output, as: UTF8.self) == "hi\r\n")
+    #expect(ran.status == 3)
+    let start = Date.now
+    #expect(throws: CommandTimeout.self) { try runCommand(system + "ping.exe", ["-n", "20", "127.0.0.1"], timeout: 0.5) }
+    #expect(Date.now.timeIntervalSince(start) < 5)
+}
+
+@Test func aClaudeIsReadFromWindows() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "tracker-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: URL(filePath: system + "ping.exe"), to: folder.appending(path: "claude.exe"))
+    let process = Process()
+    process.executableURL = folder.appending(path: "claude.exe")
+    process.arguments = ["-n", "30", "127.0.0.1"]
+    process.standardOutput = FileHandle.nullDevice
+    process.environment = ProcessInfo.processInfo.environment.merging(["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some=Terminal", "SECRET": "1"]) { $1 }
+    try process.run()
+    defer { process.terminate() }
+    let pid = process.processIdentifier, read = try #require(try claudeProcess(pid: pid))
+    #expect(read.environment == ["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some=Terminal"])
+    #expect(read.parents.prefix(2) == [pid, ProcessInfo.processInfo.processIdentifier])
+    #expect(abs(read.startedAt.timeIntervalSinceNow) < 10)
+    // Claude asks Windows this way for what it notes.
+    let asked = try runCommand(system + "WindowsPowerShell/v1.0/powershell.exe",
+                               ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter 'ProcessId=\(pid)').CreationDate.Ticks"], timeout: 30)
+    let ticks = String(decoding: asked.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    #expect(abs(try #require(startTime(ticks: ticks)).timeIntervalSince(read.startedAt)) < 0.001)
+    process.terminate()
+    process.waitUntilExit()
+    #expect(try claudeProcess(pid: pid) == nil)
+}
+#endif
 #endif

@@ -38,7 +38,7 @@ public final class T3Threads: Sendable {
     func current() -> [String: T3Thread]? {
         let database = folder.appending(path: "statev2.sqlite")
         return known.withLock { known in
-            guard let stamp = Refresher.Stamp(database) else { return FileManager.default.fileExists(atPath: database.path) ? nil : [:] }
+            guard let stamp = Refresher.Stamp(database) else { return isMissing(database) ? [:] : nil }
             let log = URL(filePath: database.path + "-wal"), id = folder.appending(path: "environment-id")
             let stamps = [stamp, Refresher.Stamp(log), Refresher.Stamp(id)]
             if stamps == known.stamps { return known.threads }

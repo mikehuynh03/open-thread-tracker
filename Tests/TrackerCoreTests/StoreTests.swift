@@ -22,6 +22,7 @@ private func names(in folder: URL) -> [String] { ((try? FileManager.default.cont
     #expect(!FileManager.default.fileExists(atPath: folder.path))
 }
 
+#if !os(Windows)
 @Test func newTrackerFoldersKeepSessionNotesPrivate() throws {
     let store = folder(), lock = folder()
     try Store(folder: store).save(Saved())
@@ -31,6 +32,7 @@ private func names(in folder: URL) -> [String] { ((try? FileManager.default.cont
         #expect(mode == 0o700)
     }
 }
+#endif
 
 @Test func aSavedFileWithoutANewerFieldStillLoads() throws {
     let folder = folder()
@@ -80,7 +82,14 @@ func aDamagedPlaceIsTheUsualOneAndTheRestStays(place: String) throws {
     #expect(try ["state.broken.json", "state.broken-2.json", "state.broken-3.json"].map { try String(contentsOf: folder.appending(path: $0), encoding: .utf8) } == broken)
 }
 
-@Test func aFileThatCannotBeReadIsAnErrorAndStaysWhereItIs() throws {
+/// Windows has no such numbers for a file, so nothing there can be made unreadable this way.
+#if os(Windows)
+let canForbid = false
+#else
+let canForbid = true
+#endif
+
+@Test(.enabled(if: canForbid)) func aFileThatCannotBeReadIsAnErrorAndStaysWhereItIs() throws {
     let folder = folder()
     let store = Store(folder: folder)
     let file = folder.appending(path: "state.json")
@@ -92,6 +101,8 @@ func aDamagedPlaceIsTheUsualOneAndTheRestStays(place: String) throws {
     #expect(try store.load() == Saved(statusLine: ["a": "Digging"]))
 }
 
+// Electron has a lock of its own, and the Mac app is the only one that asks this one.
+#if !os(Windows)
 @Test func onlyOneCopyOfTheAppHoldsTheLock() throws {
     let file = folder().appending(path: "running.lock")
     #expect(isOnlyCopy(holding: file))
@@ -99,3 +110,4 @@ func aDamagedPlaceIsTheUsualOneAndTheRestStays(place: String) throws {
     #expect(isOnlyCopy(holding: folder().appending(path: "running.lock")))
     #expect(isOnlyCopy(holding: URL(filePath: "/dev/null/running.lock")), "a lock that can't be made keeps nobody out")
 }
+#endif

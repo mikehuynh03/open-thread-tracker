@@ -1,6 +1,11 @@
 import Foundation
 import Testing
 @testable import TrackerCore
+#if canImport(SQLite3)
+import SQLite3
+#else
+import SwiftToolchainCSQLite
+#endif
 
 private let noon = Date(timeIntervalSince1970: 1_772_452_800)
 private func text(_ date: Date) -> String { date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
@@ -21,8 +26,15 @@ struct T3Desk {
     }
 
     func run(_ sql: String) throws {
-        let done = try runCommand("/usr/bin/sqlite3", [database.path, sql], timeout: 5)
-        try #require(done.status == 0)
+        let connection = try connect()
+        defer { sqlite3_close(connection) }
+        try #require(sqlite3_exec(connection, sql, nil, nil, nil) == SQLITE_OK)
+    }
+
+    func connect() throws -> OpaquePointer {
+        var connection: OpaquePointer?
+        try #require(sqlite3_open(database.path, &connection) == SQLITE_OK)
+        return try #require(connection)
     }
 
     /// A thread, and the Claude session in it. `more` goes into what T3 writes about the thread.
@@ -159,21 +171,14 @@ private extension T3Thread {
 /// T3 leaves its newest changes in a file beside the database while it runs, and none of them are lost on the way.
 @Test func whatARunningT3HasJustWrittenCounts() throws {
     let desk = try T3Desk()
-    let server = Process(), input = Pipe(), output = Pipe()
-    server.executableURL = URL(filePath: "/usr/bin/sqlite3")
-    server.arguments = [desk.database.path]
-    (server.standardInput, server.standardOutput) = (input, output)
-    try server.run()
-    defer { server.terminate() }
+    let server = try desk.connect()
+    defer { sqlite3_close(server) }
     let threads = T3Threads(home: desk.home)
     #expect(threads.all().isEmpty)
-    input.fileHandleForWriting.write(Data("""
+    try #require(sqlite3_exec(server, """
         INSERT INTO orchestration_v2_projection_threads VALUES ('t', 'p', NULL, NULL, '{}');
         INSERT INTO orchestration_v2_projection_provider_threads VALUES ('p', 't', 'claudeAgent', '\(text(noon))', '{"nativeThreadRef":{"nativeId":"a"}}');
-        SELECT 'done';
-
-        """.utf8))
-    #expect(String(decoding: output.fileHandleForReading.availableData, as: UTF8.self) == "done\n")
+        """, nil, nil, nil) == SQLITE_OK)
     #expect(FileManager.default.fileExists(atPath: desk.database.path + "-wal"))
     #expect(threads.all().keys.sorted() == ["a"])
 
@@ -211,4 +216,15 @@ private extension T3Thread {
     try good.write(to: desk.database)
     try desk.add("b")
     #expect(threads.all().count == 2)
+}
+
+@Test(.enabled(if: canForbid)) func aFolderHeMayNotReadRightNowKeepsTheLastAnswer() throws {
+    let desk = try T3Desk()
+    try desk.add("a")
+    let threads = T3Threads(home: desk.home), folder = desk.home.appending(path: "userdata").path
+    #expect(threads.all().count == 1)
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: folder)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
+    #expect(threads.current() == nil, "that isn't the same as no T3")
+    #expect(threads.all().count == 1)
 }

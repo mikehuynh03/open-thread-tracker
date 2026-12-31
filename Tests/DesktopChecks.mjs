@@ -1,4 +1,5 @@
 // Checks the built app on Linux or Windows with invented sessions, and with the real pointer and keyboard of the desktop it runs on.
+// The host does nothing to invented sessions, so this is about the window and the page. The Swift tests are about what an action does.
 // Build it first with scripts/bundle.mjs. Linux needs xdotool and a window manager, Windows nothing more.
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
@@ -134,7 +135,7 @@ const checks = {
     await until('no keyboard', `!document.hasFocus()`);
     await away();
   },
-  async 'the right-click menu removes a session'() {
+  async 'the right-click menu takes a session off the page'() {
     await pointer.to(...await place('.p[data-pj=pond]'));
     await pointer.to(...await place('.fan .photo'));
     await pointer.click('right');
@@ -145,7 +146,7 @@ const checks = {
     await until('the note', `document.body.textContent.includes('Removed')`);
     await away();
   },
-  async 'a click opens a session'() {
+  async 'a click on a card folds it'() {
     await pause(600);
     await pointer.to(...await place('.p[data-pj=garden]'));
     await pointer.to(...await place('.fan .photo'));
