@@ -1,11 +1,11 @@
 #if canImport(CryptoKit)
 import CryptoKit
-#else
-import Crypto
 #endif
 import Foundation
 #if canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import CTracker
 #endif
 
 public struct ProjectLook: Equatable, Sendable {
@@ -25,11 +25,10 @@ final class ProjectIcons {
     }
     private struct Stamp: Equatable {
         #if os(Windows)
-        // There is no time of the last change to anything here, only that of the last write.
-        let file: Refresher.Stamp
+        var number: UInt64 = 0
+        var changed: Int64 = 0
         init?(_ file: URL) {
-            guard let stamp = Refresher.Stamp(file) else { return nil }
-            self.file = stamp
+            guard nativePath(file).withCString(encodedAs: UTF16.self, { tracker_file($0, &number, &changed) }) else { return nil }
         }
         #else
         let inode: UInt64

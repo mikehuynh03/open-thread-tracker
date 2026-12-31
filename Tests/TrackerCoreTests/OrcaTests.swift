@@ -11,8 +11,9 @@ private struct FakeCommand {
         let dir = FileManager.default.temporaryDirectory.appending(path: "tracker-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         path = dir.appending(path: "orca").path
-        try "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\n\(body)\n".write(toFile: path, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        // Another program writes it. Linux doesn't start a file that is open for writing, and a program that another test starts just then gets a copy of all that is open here.
+        let script = "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\n\(body)\n"
+        try #require(try runCommand("/bin/sh", ["-c", #"printf %s "$1" > "$2" && chmod 755 "$2""#, "sh", script, path], timeout: 10).status == 0)
     }
     init(printing name: String, exit: Int = 0) throws {
         try self.init("cat '\(Bundle.module.resourceURL!.path)/Fixtures/\(name)'\nexit \(exit)")

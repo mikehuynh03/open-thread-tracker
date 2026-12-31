@@ -196,4 +196,19 @@ int32_t tracker_named(const char *name, int32_t *processes, int32_t size) {
     CloseHandle(all);
     return count;
 }
+
+bool tracker_file(const wchar_t *path, uint64_t *number, int64_t *changed) {
+    // Without a right to its content it opens even while a program holds it for itself.
+    HANDLE file = CreateFileW(path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION which;
+    FILE_BASIC_INFO times;
+    bool isRead = GetFileInformationByHandle(file, &which) && GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof times);
+    if (isRead) {
+        *number = (uint64_t)which.nFileIndexHigh << 32 | which.nFileIndexLow;
+        *changed = times.ChangeTime.QuadPart;
+    }
+    CloseHandle(file);
+    return isRead;
+}
 #endif

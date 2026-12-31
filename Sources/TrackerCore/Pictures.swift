@@ -2,8 +2,6 @@
 import CryptoKit
 import ImageIO
 import UniformTypeIdentifiers
-#else
-import Crypto
 #endif
 import Foundation
 

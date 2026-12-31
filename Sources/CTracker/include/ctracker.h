@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /// What the desktop app can't do itself with windows, its own and those of others.
@@ -52,4 +53,6 @@ TrackerFound tracker_process(int32_t process, TrackerProcess *found);
 TrackerFound tracker_variable(int32_t process, const char *name, char *value, int32_t size);
 /// The numbers of the running programs with this file name. Returns how many there are.
 int32_t tracker_named(const char *name, int32_t *processes, int32_t size);
+/// Which file is at this path, and when anything about it last changed. An editor can set the time of the last write back, but not this one.
+bool tracker_file(const wchar_t *path, uint64_t *number, int64_t *changed);
 #endif

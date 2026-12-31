@@ -26,6 +26,23 @@ func whatHasNoWindowIsNoApp(programs: [String]) {
     #expect(appAround(programs) == nil)
 }
 
+/// From `sha256sum`, around the lengths where another block begins.
+@Test(arguments: [
+    (0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    (1, "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"),
+    (55, "463eb28e72f82e0a96c0a4cc53690c571281131f672aa229e0d45ae59b598b59"),
+    (56, "da2ae4d6b36748f2a318f23e7ab1dfdf45acdc9d049bd80e59de82a60895f562"),
+    (63, "29af2686fd53374a36b0846694cc342177e428d1647515f078784d69cdb9e488"),
+    (64, "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108"),
+    (65, "4bfd2c8b6f1eec7a2afeb48b934ee4b2694182027e6d0fc075074f2fabb31781"),
+    (119, "da18797ed7c3a777f0847f429724a2d8cd5138e6ed2895c3fa1a6d39d18f7ec6"),
+    (120, "f52b23db1fbb6ded89ef42a23ce0c8922c45f25c50b568a93bf1c075420bbb7c"),
+    (1000, "4e4c294b331f7a2099a379bec34b9f9fc03dc46ab465d998f4d683da53487e6d"),
+])
+func theHashIsTheOneOfOtherPrograms(length: Int, hash: String) {
+    #expect(SHA256.hash(data: Data((0..<length).map { UInt8($0 % 251) })).map { String(format: "%02x", $0) }.joined() == hash)
+}
+
 @Test func theSizeOfAPictureStandsInItsHead() {
     func picture(_ bytes: [UInt8]) -> [Double]? { pictureSize(Data(bytes + [UInt8](repeating: 0, count: 40))).map { [$0.width, $0.height] } }
     #expect(picture([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 5, 0, 0, 0, 3, 32]) == [1280, 800])

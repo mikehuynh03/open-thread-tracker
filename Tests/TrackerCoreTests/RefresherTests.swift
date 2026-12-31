@@ -342,7 +342,7 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
 @Test func withoutOrcaTheRowWorksForEveryOtherApp() async throws {
     let garden = try Garden()
     try garden.open(9, "a")
-    try garden.write("a", cwd: "/usr/bin", (0, true, "Dig"), (5, false, asks))
+    try garden.write("a", cwd: deep, (0, true, "Dig"), (5, false, asks))
     let session = try #require(await garden.pass(orcaIsRunning: false)?.threads.first?.sessions.first)
     #expect(session.state == "needsYou")
     #expect(session.app == "Zed")

@@ -89,6 +89,13 @@ let canForbid = false
 let canForbid = true
 #endif
 
+/// Three folders that are on every computer, one in the other.
+#if os(Windows)
+let top = "C:/", middle = "C:/Windows", deep = "C:/Windows/System32"
+#else
+let top = "/", middle = "/usr", deep = "/usr/bin"
+#endif
+
 @Test(.enabled(if: canForbid)) func aFileThatCannotBeReadIsAnErrorAndStaysWhereItIs() throws {
     let folder = folder()
     let store = Store(folder: folder)

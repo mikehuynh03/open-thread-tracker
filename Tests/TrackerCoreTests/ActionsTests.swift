@@ -206,7 +206,7 @@ private struct Garden {
     let t3: T3Desk
 
     /// `status` is what "a" was doing. `both` puts "b" on the string too, as the next session of the thread.
-    init(shownOpen: Bool = false, page: String? = nil, status: ClaudeStatus = .idle, both: Bool = false, cwd: String = "/usr/bin", saved: Saved = Saved(worktree: ["a": "w"]), limits: (run: Double, show: Double) = (10, 3),
+    init(shownOpen: Bool = false, page: String? = nil, status: ClaudeStatus = .idle, both: Bool = false, cwd: String = deep, saved: Saved = Saved(worktree: ["a": "w"]), limits: (run: Double, show: Double) = (10, 3),
          transcripts: [URL] = [], place: OtherApp? = nil, hasOrca: Bool = true, isInT3: Bool = false) throws {
         t3 = try T3Desk()
         let folder = FileManager.default.temporaryDirectory.appending(path: "tracker-actions-\(UUID().uuidString)")
@@ -273,7 +273,11 @@ private func write(_ id: String, pid: Int, status: String? = "idle", in sessions
 private let unclear: [(any Error & Sendable)?] = [nil, CommandTimeout(), OrcaError.unreadable]
     + ["runtime_timeout", "runtime_unavailable", "invalid_runtime_response", "incompatible_runtime", "agent_prompt_blocked", "terminal_handle_stale", "unheard_of"].map(OrcaError.refused)
 
+#if os(Windows)
+private let reopened = "cd -LiteralPath 'C:/Windows/System32'; if ($?) { claude --resume 'a' }"
+#else
 private let reopened = "cd '/usr/bin' && claude --resume 'a'"
+#endif
 
 @Test func openingShowsTheSessionsOwnPaneAndRaisesOrca() async throws {
     let garden = try Garden(shownOpen: true)
@@ -428,7 +432,7 @@ func aSlowPageCountsAsOpenOnceItsTabIsThere(isThere: Bool) async throws {
     try garden.run("a", pid: 9)
     #expect(await garden.actions.open("a") == nil)
     #expect(garden.calls == [])
-    #expect(garden.others.calls.withLock { $0 } == ["show Zed at /usr/bin"])
+    #expect(garden.others.calls.withLock { $0 } == ["show Zed at \(deep)"])
 }
 
 @Test(arguments: [true, false]) func aSessionInAnotherAppIsShownThereAndCountsAsSeen(hasOrca: Bool) async throws {
@@ -436,7 +440,7 @@ func aSlowPageCountsAsOpenOnceItsTabIsThere(isThere: Bool) async throws {
     try garden.run("a", pid: 9)
     garden.set { $0.now += 10 }
     #expect(await garden.actions.open("a") == nil)
-    #expect(garden.others.calls.withLock { $0 } == ["show Zed at /usr/bin"])
+    #expect(garden.others.calls.withLock { $0 } == ["show Zed at \(deep)"])
     #expect(try garden.memory.change().seenAt == ["a": start.addingTimeInterval(10)])
     #expect(await garden.actions.open("a", withPage: true) == nil)
     #expect(garden.others.calls.withLock { $0 }.last == "browse http://lavish/beds")
@@ -478,7 +482,7 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
     let open = try Garden(shownOpen: true, place: OtherApp(app: nil, link: plums), hasOrca: false, isInT3: true)
     try open.t3.add("a", thread: "plums", used: start)
     #expect(await open.actions.open("a") == nil)
-    #expect(open.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at /usr/bin"])
+    #expect(open.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at \(deep)"])
     // A second Claude beside T3's would write to the same transcript, so none is started here. Its folder can be gone too.
     let closed = try Garden(cwd: "/no/such/folder", saved: Saved(), hasOrca: false, isInT3: true)
     try closed.t3.add("a", thread: "plums", used: start, archived: true)
@@ -493,7 +497,7 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
     try garden.t3.add("a", thread: "plums", used: start, archived: true)
     #expect(await garden.actions.open("a") == nil)
     #expect(garden.calls.isEmpty)
-    #expect(garden.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at /usr/bin"])
+    #expect(garden.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at \(deep)"])
 }
 
 @Test func aThreadT3TakesWhileOrcaAnswersCannotBeStartedAgain() async throws {
@@ -501,7 +505,7 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
     garden.set { $0.onWorktrees = { try garden.t3.add("a", thread: "plums", used: start) } }
     #expect(await garden.actions.open("a") == nil)
     #expect(garden.calls.isEmpty)
-    #expect(garden.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at /usr/bin"])
+    #expect(garden.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at \(deep)"])
 }
 
 @Test func aSettledThreadOpensInT3WhileItsClaudeIsStillThere() async throws {
@@ -510,7 +514,7 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
     try Data(#"{"pid":1,"sessionId":"a","kind":"interactive","entrypoint":"t3-code"}"#.utf8).write(to: garden.sessions.appending(path: "1.json"))
     #expect(await garden.actions.open("a") == nil)
     #expect(garden.calls.isEmpty)
-    #expect(garden.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at /usr/bin"])
+    #expect(garden.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at \(deep)"])
 }
 
 @Test func aSessionThatMovedToT3CannotTakeAnAnswerOrCloseItsOldPane() async throws {
@@ -558,7 +562,7 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
     let sessions = garden.sessions
     garden.others.onResume.withLock { $0 = { try? write("a", pid: 9, in: sessions) } }
     #expect(await garden.actions.open("a") == nil)
-    #expect(garden.others.calls.withLock { $0 } == ["resume a at /usr/bin in Cursor.app | \(reopened)"])
+    #expect(garden.others.calls.withLock { $0 } == ["resume a at \(deep) in Cursor.app | \(reopened)"])
     #expect(garden.calls == [])
 }
 
@@ -573,7 +577,7 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
     // Nobody who has no Orca needs one for this.
     let none = try Garden(hasOrca: false)
     #expect(await none.actions.open("a") == .copied)
-    #expect(none.others.calls.withLock { $0 } == ["resume a at /usr/bin in any | \(reopened)"])
+    #expect(none.others.calls.withLock { $0 } == ["resume a at \(deep) in any | \(reopened)"])
     let gone = try Garden(cwd: "/no/such/folder", hasOrca: false)
     #expect(await gone.actions.open("a") == .folderGone)
     #expect(gone.others.calls.withLock { $0 } == [])
@@ -619,7 +623,10 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
 
 @Test func aReopenNeedsAnAbsoluteSingleLineFolder() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "garden\n\(UUID())")
+    #if !os(Windows)
+    // Windows allows no such name.
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    #endif
     for path in ["", ".", folder.path] {
         let garden = try Garden(cwd: path, hasOrca: false)
         #expect(await garden.actions.open("a") == .folderGone)
@@ -752,11 +759,11 @@ func aReopenNobodySawRunIsNotStartedAgainForAMinute(error: (any Error & Sendable
 
 @Test(arguments: [
     // The longest path wins, by whole folder names.
-    ([("w1", "/"), ("folder:2", "/usr"), ("w3", "/usr/bi")], nil, "folder:2"),
-    ([("w1", "/usr/bin"), ("w2", "/usr")], "w2", "w1"),
+    ([("w1", top), ("folder:2", middle), ("w3", String(deep.dropLast()))], nil, "folder:2"),
+    ([("w1", deep), ("w2", middle)], "w2", "w1"),
     // Two with one path: where it last ran, or else the first.
-    ([("w0", "/"), ("folder:1", "/usr"), ("folder:2", "/usr")], "folder:2", "folder:2"),
-    ([("w0", "/"), ("folder:1", "/usr"), ("folder:2", "/usr")], "w0", "folder:1"),
+    ([("w0", top), ("folder:1", middle), ("folder:2", middle)], "folder:2", "folder:2"),
+    ([("w0", top), ("folder:1", middle), ("folder:2", middle)], "w0", "folder:1"),
 ] as [([(String, String)], String?, String)])
 func aSessionIsReopenedInTheClosestWorktree(worktrees: [(String, String)], last: String?, expected: String) async throws {
     let garden = try Garden(saved: Saved(worktree: ["a": last ?? "old"]))

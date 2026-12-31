@@ -36,10 +36,12 @@ func theAppIsTheOutermostOneAround(programs: [String], app: String) {
 }
 
 @Test func theParentsOfThisProcessLeadUpwards() {
-    let around = parents(of: getpid())
+    let around = parents(of: ProcessInfo.processInfo.processIdentifier)
+    #if !os(Windows)
     #expect(around.first?.pid == getppid())
+    #endif
     #expect(around.allSatisfy { $0.pid > 1 })
-    #expect(around.first?.program.hasPrefix("/") == true)
+    #expect(around.first.map { isAbsolute($0.program) } == true)
 }
 
 #if os(macOS)
