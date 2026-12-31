@@ -47,7 +47,7 @@ func isSameFolder(_ one: Substring, _ other: Substring) -> Bool {
 }
 
 /// The path as programs here write it.
-func nativePath(_ url: URL) -> String {
+public func nativePath(_ url: URL) -> String {
     #if os(Windows)
     url.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } }?.replacing("/", with: "\\") ?? url.path
     #else

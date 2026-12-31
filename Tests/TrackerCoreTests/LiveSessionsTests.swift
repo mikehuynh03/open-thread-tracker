@@ -44,6 +44,13 @@ private let warp = "warp://session/\(String(repeating: "0a", count: 16))"
 
 private func time(_ second: Int) -> Date { Date(timeIntervalSince1970: 1_772_442_000 + Double(second)) }
 
+#if os(Windows)
+/// As .NET counts: tenths of a microsecond since the year 1, on the clock here.
+private func localTicks(_ date: Date) -> String {
+    String(Int64((date.timeIntervalSince1970 + Double(TimeZone.current.secondsFromGMT(for: date))) * 1e7) + 621_355_968_000_000_000)
+}
+#endif
+
 /// How Claude writes that a process started then.
 private func written(_ second: Int) -> String {
     #if os(macOS)

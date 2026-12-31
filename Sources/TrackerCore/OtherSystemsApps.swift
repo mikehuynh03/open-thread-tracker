@@ -14,10 +14,11 @@ private let names = [
     "zed": "Zed", "zed-editor": "Zed", "warp": "Warp", "warp-terminal": "Warp", "warp-terminal-preview": "Warp", "orca-ide": "Orca",
     "windowsterminal": "Windows Terminal", "gnome-terminal-server": "Terminal", "kgx": "Console", "ptyxis-agent": "Ptyxis", "xfce4-terminal": "Terminal", "wezterm-gui": "WezTerm",
     "alacritty": "Alacritty", "kitty": "kitty", "ghostty": "Ghostty", "konsole": "Konsole", "idea64": "IntelliJ IDEA", "pycharm64": "PyCharm", "webstorm64": "WebStorm",
+    "cmd": "Command Prompt", "powershell": "Windows PowerShell", "pwsh": "PowerShell",
 ]
 
 /// Without folder and `.exe`, in small letters.
-func programName(_ path: String) -> String {
+public func programName(_ path: String) -> String {
     let name = folders(in: path).last.map { $0.lowercased() } ?? ""
     return name.hasSuffix(".exe") ? String(name.dropLast(4)) : name
 }

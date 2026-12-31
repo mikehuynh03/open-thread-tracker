@@ -1,0 +1,10 @@
+{
+  "name": "open-thread-tracker",
+  "productName": "Open Thread Tracker",
+  "description": "Shows every local Claude Code session in a floating row.",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "main": "main.js",
+  "devDependencies": { "electron": "45.8.3" }
+}

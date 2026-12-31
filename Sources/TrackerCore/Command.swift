@@ -35,11 +35,11 @@ public func runCommand(_ executable: String, _ arguments: [String], timeout: Tim
         finished.enter()
         Thread.detachNewThread {
             #if os(macOS)
-            let data = try? pipe.fileHandleForReading.readToEnd()
+            let data = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
             #else
             let data = readToEnd(pipe.fileHandleForReading) { read.isGivenUp.withLock { $0 } }
             #endif
-            if isOutput { read.data.withLock { $0 = data ?? Data() } }
+            if isOutput { read.data.withLock { $0 = data } }
             finished.leave()
         }
     }
