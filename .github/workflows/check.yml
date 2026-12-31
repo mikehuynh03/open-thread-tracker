@@ -41,23 +41,7 @@ jobs:
           sudo chown root:root build/open-thread-tracker/chrome-sandbox && sudo chmod 4755 build/open-thread-tracker/chrome-sandbox
           xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -c 'xfwm4 & sleep 3; node Tests/DesktopChecks.mjs'
       - if: runner.os == 'Windows'
-        continue-on-error: true
         run: node Tests/DesktopChecks.mjs
-      # Temporary, as are the scripts.
-      - if: runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: app, path: build/open-thread-tracker, retention-days: 3, compression-level: 1 }
-      - if: always() && runner.os == 'Windows'
-        continue-on-error: true
-        timeout-minutes: 3
-        run: node Tests/try/look.mjs
-      - if: always() && runner.os == 'Windows'
-        continue-on-error: true
-        timeout-minutes: 6
-        run: node Tests/TryWindows.mjs
-      - if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: frames, path: build/frames, retention-days: 5 }
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'pictures-${{ matrix.os }}', path: build/pictures, retention-days: 5 }
