@@ -121,9 +121,9 @@ private let system = "C:/Windows/System32/"
         #expect(read.environment == ["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some=Terminal"])
         #expect(read.parents.prefix(2) == [pid, ProcessInfo.processInfo.processIdentifier])
         #expect(abs(read.startedAt.timeIntervalSinceNow) < 10)
-        // Claude asks Windows this way for what it notes.
+        // The time that Claude notes, though it asks Windows' slow WMI for it. On a fresh system that can take longer than any test should.
         let asked = try runCommand(system + "WindowsPowerShell/v1.0/powershell.exe",
-                                   ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter 'ProcessId=\(pid)').CreationDate.Ticks"], timeout: 30)
+                                   ["-NoProfile", "-Command", "(Get-Process -Id \(pid)).StartTime.Ticks"], timeout: 30)
         let ticks = String(decoding: asked.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(abs(try #require(startTime(ticks: ticks)).timeIntervalSince(read.startedAt)) < 0.001)
         process.terminate()
