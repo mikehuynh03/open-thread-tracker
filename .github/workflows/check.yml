@@ -1,0 +1,39 @@
+name: Check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with: { source: swift.org, swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
+      - run: swift test
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with: { source: swift.org, swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: node scripts/bundle.mjs
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y xvfb xfwm4 xdotool dbus-x11
+          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -c 'xfwm4 & sleep 3; node Tests/DesktopChecks.mjs'
+      - if: runner.os == 'Windows'
+        run: node Tests/DesktopChecks.mjs
