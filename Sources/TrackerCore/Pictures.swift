@@ -25,7 +25,7 @@ public func smallPicture(for facts: Facts, in folder: URL) throws -> URL? {
         let small = data
         #endif
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try small.write(to: copy, options: .atomic)
+        try replace(copy, with: small)
         return copy
     }
     return nil

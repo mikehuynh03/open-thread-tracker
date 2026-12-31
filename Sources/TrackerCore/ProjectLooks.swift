@@ -83,7 +83,7 @@ final class ProjectIcons {
     static func save(_ data: Data, as name: String, in folder: URL) -> String? {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try data.write(to: folder.appending(path: name), options: .atomic)
+            try replace(folder.appending(path: name), with: data)
             return name
         } catch { return nil }
     }
