@@ -30,6 +30,7 @@ jobs:
         with: { source: swift.org, swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
+      - run: node --test Tests/EditorChecks.js
       - run: node scripts/bundle.mjs
       - if: runner.os == 'Linux'
         run: |

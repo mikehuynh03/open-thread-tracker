@@ -39,7 +39,7 @@ cat > "$work/extension.vsixmanifest" <<XML
   <Metadata>
     <Identity Language="en-US" Id="open-thread-tracker" Version="$version" Publisher="open-thread-tracker"/>
     <DisplayName>Open Thread Tracker</DisplayName>
-    <Description xml:space="preserve">Lets the Open Thread Tracker Mac app show the terminal a Claude Code session runs in.</Description>
+    <Description xml:space="preserve">Lets Open Thread Tracker show the terminal a Claude Code session runs in.</Description>
     <Properties>
       <Property Id="Microsoft.VisualStudio.Code.Engine" Value="$(plutil -extract engines.vscode raw -o - editors/vscode/package.json | sed 's/>/\&gt;/; s/</\&lt;/')"/>
       <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui"/>
