@@ -1,6 +1,6 @@
 # Open Thread Tracker
 
-A small Mac app that shows local Claude Code sessions in a floating row. Point at a project icon to see its open threads. Each card shows one session, with a picture from the conversation when there is one.
+A small Mac app that shows local Claude Code sessions in a floating row. Point at a project icon to see its open threads. Each card shows one session and the app it runs in, with a picture from the conversation when there is one.
 
 <img src="docs/demo.gif" width="960" alt="A short clip in four steps. The app is installed with three commands. Claude Code runs in Cursor and Warp. A red dot appears on a project in the tracker. A click on its card brings the right Cursor terminal to the front.">
 
@@ -69,7 +69,7 @@ Without a question line, the red dot still appears when Claude waits at a menu s
 - It reads session files and transcripts in `~/.claude` without editing them. It also looks for Git roots and project icons in your working folders.
 - For T3 Code 0.1.18, it reads `environment-id` in `~/.t3/userdata`. Set `T3CODE_HOME` for the tracker to use another T3 home. It reads the thread list from a private temporary copy of `statev2.sqlite` and its write-ahead log, then removes the copy. If a read fails, the row keeps the last good list and the tracker won't start a second Claude.
 - It checks process ancestry and reads process information with `ps`. It keeps only `TERM_PROGRAM`, `ORCA_PANE_KEY` and `WARP_FOCUS_URL` from the environment.
-- It saves its settings, session notes, app paths, project icons and small copies of session pictures in `~/Library/Application Support/open-thread-tracker`.
+- It saves its settings, session notes, app paths, project and app icons, and small copies of session pictures in `~/Library/Application Support/open-thread-tracker`.
 - The tracker has no analytics and uses local connections only. Claude Code and apps you open have their own network behavior.
 - The extension listens on a private Unix socket. Other processes running as your user can also request a terminal switch or a resume.
 - Removing a card gives you eight seconds to undo. Only Orca panes can be closed, with confirmation for work in progress. In other apps the session keeps running and can reappear after your next message.
