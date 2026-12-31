@@ -1,0 +1,13 @@
+# Temporary: quick looks at Windows without a Swift build.
+name: Try
+on: [push]
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: node Tests/try/shell.mjs
