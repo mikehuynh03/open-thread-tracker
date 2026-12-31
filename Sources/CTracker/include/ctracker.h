@@ -38,6 +38,9 @@ bool tracker_can_be_clear(void);
 #endif
 
 #ifdef _WIN32
+/// Gives the keyboard to the window below the row. That is the one he used last.
+void tracker_give_back(void);
+
 typedef struct {
     int32_t parent;
     /// In tenths of a microsecond since 1601.

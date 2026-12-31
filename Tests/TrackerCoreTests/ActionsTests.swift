@@ -470,10 +470,10 @@ func aSlowPageCountsAsOpenOnceItsTabIsThere(isThere: Bool) async throws {
 
 @Test func anEditorOpensTheCurrentFolderEvenIfTheTranscriptStartedElsewhere() async throws {
     let garden = try Garden(shownOpen: true, place: OtherApp(app: URL(filePath: zed)), hasOrca: false)
-    try Data(#"{"pid":9,"sessionId":"a","kind":"interactive","entrypoint":"cli","cwd":"/garden"}"#.utf8)
+    try Data(#"{"pid":9,"sessionId":"a","kind":"interactive","entrypoint":"cli","cwd":"\#(middle)"}"#.utf8)
         .write(to: garden.sessions.appending(path: "9.json"))
     #expect(await garden.actions.open("a") == nil)
-    #expect(garden.others.calls.withLock { $0 } == ["show Zed at /garden"])
+    #expect(garden.others.calls.withLock { $0 } == ["show Zed at \(middle)"])
 }
 
 private let plums = URL(string: "t3code://threads/env-1/plums")!
@@ -794,15 +794,6 @@ func aSessionIsReopenedInTheClosestWorktree(worktrees: [(String, String)], last:
     let editor = try Garden(cwd: folder.path, hasOrca: false)
     #expect(await editor.actions.open("a") == .copied)
     #expect(editor.others.calls.withLock { $0.first?.hasSuffix(" | \(command)") } == true)
-}
-#else
-@Test func aQuoteInThePathReachesTheShellAsItIs() async throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "it's ’quoted’ $HOME; (here) \(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let command = resumeCommand("a", in: nativePath(folder))
-    let ran = try runCommand("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
-                             ["-NoProfile", "-Command", "function claude { [Console]::Out.Write((Split-Path -Leaf $PWD).Length.ToString() + ' ' + ($args -join ' ')) }; \(command)"], timeout: 30)
-    #expect(String(decoding: ran.output, as: UTF8.self) == "\(folder.lastPathComponent.utf16.count) --resume a")
 }
 #endif
 

@@ -165,10 +165,16 @@ private func titleInPrompt(_ prompt: String) -> Title? {
 
 /// The first handoff file a message names, with `~` written out so it matches the paths tools write to.
 private func handoffFile(in prompt: String) -> String? {
+    #if os(Windows)
+    guard prompt.contains(".claude") else { return nil }
+    let prompt = prompt.replacing("\\", with: "/"), path = #/(~|(?:[A-Za-z]:)?/[^\s"'`<>(),]*)(/\.claude/handoffs/[^\s"'`<>(),]+?\.md)\b/#
+    #else
+    let path = #/(~|/[^\s"'`<>(),]*)(/\.claude/handoffs/[^\s"'`<>(),]+?\.md)\b/#
+    #endif
     guard let folder = prompt.range(of: "/.claude/handoffs/")?.lowerBound else { return nil }
     let start = prompt[..<folder].lastIndex(where: \.isWhitespace) ?? prompt.startIndex
-    return prompt[start...].firstMatch(of: #/(~|/[^\s"'`<>(),]*)(/\.claude/handoffs/[^\s"'`<>(),]+?\.md)\b/#).map { match in
-        (match.1 == "~" ? NSHomeDirectory() : String(match.1)) + match.2
+    return prompt[start...].firstMatch(of: path).map { match in
+        plainShellPath((match.1 == "~" ? homeFolder : String(match.1)) + match.2)
     }
 }
 

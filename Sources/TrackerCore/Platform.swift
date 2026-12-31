@@ -51,6 +51,28 @@ func isSameFolder(_ one: Substring, _ other: Substring) -> Bool {
     #endif
 }
 
+/// One spelling of a path that Claude, a program or he wrote, to compare it with others. Windows takes more than one for the same file.
+func plainPath(_ path: String) -> String {
+    #if os(Windows)
+    let path = path.replacing("\\", with: "/")
+    return path.dropFirst().hasPrefix(":/") ? path.prefix(1).uppercased() + path.dropFirst() : path
+    #else
+    path
+    #endif
+}
+
+/// The same for one from a script. The shell that Claude uses on Windows is Git's, which also writes `/c/Users` for `C:\Users`.
+func plainShellPath(_ path: String) -> String {
+    #if os(Windows)
+    let path = plainPath(path)
+    return path.wholeMatch(of: #/\/([A-Za-z])(\/.*)?/#).map { "\($0.1.uppercased()):\($0.2 ?? "/")" } ?? path
+    #else
+    path
+    #endif
+}
+
+let homeFolder = plainPath(NSHomeDirectory())
+
 /// Whether there surely is no such file. `fileExists` says no as well to one that he may not see.
 func isMissing(_ file: URL) -> Bool {
     #if os(Windows)

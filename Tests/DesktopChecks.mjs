@@ -1,6 +1,7 @@
 // Checks the built app on Linux or Windows with invented sessions, and with the real pointer and keyboard of the desktop it runs on.
 // The host does nothing to invented sessions, so this is about the window and the page. The Swift tests are about what an action does.
 // Build it first with scripts/bundle.mjs. Linux needs xdotool and a window manager, Windows nothing more.
+// With TRACKER_PICTURES=<folder> it leaves a picture of the screen there after each check. On Linux that needs ImageMagick.
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -26,7 +27,7 @@ fs.writeFileSync(fixture, JSON.stringify(sample));
 // Windows has no tool for this, but PowerShell reaches its functions.
 const shell = isWindows && spawn('powershell', ['-NoProfile', '-Command', '-'], {stdio:['pipe', 'pipe', 'inherit']});
 if (shell) shell.stdin.write(`Add-Type -AssemblyName System.Windows.Forms
-Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e); [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(long p); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr w, out int p); [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr w, int f);'
+Add-Type -Name U -Namespace W -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e); [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(long p); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr w, out int p); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr w, int f);'
 [W.U]::SetProcessDPIAware() | Out-Null
 `);
 async function ps(command) {
@@ -84,7 +85,8 @@ async function page(code) {
   socket.send(JSON.stringify({id, method:'Runtime.evaluate', params:{expression:code, returnByValue:true, awaitPromise:true}}));
   const {result} = await new Promise((resolve, reject) => {
     answers.set(id, resolve);
-    setTimeout(() => reject(new Error('The page gave no answer')), 5000).unref();
+    // The first one can take a while on a slow computer.
+    setTimeout(() => reject(new Error('The page gave no answer')), 20000).unref();
   });
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? 'failed: '+code);
   return result.result.value;
@@ -124,6 +126,7 @@ const checks = {
     await until('no card', `!document.querySelector('.fan')`);
   },
   async 'what he types goes to Find, and Escape ends that'() {
+    const before = isWindows && await ps('[W.U]::GetForegroundWindow()');
     await pointer.to(...await place('.p[data-pj=pond]'));
     await pointer.to(...await place('.tool.find'));
     await pointer.click();
@@ -133,6 +136,7 @@ const checks = {
     await type('Escape');
     await until('no box', `!document.querySelector('.finder:not([inert])')`);
     await until('no keyboard', `!document.hasFocus()`);
+    if (isWindows) assert.equal(await ps('[W.U]::GetForegroundWindow()'), before, 'the window he came from has it again');
     await away();
   },
   async 'the right-click menu takes a session off the page'() {
@@ -188,7 +192,16 @@ const checks = {
   },
 };
 
-let failed = 0;
+const pictures = process.env.TRACKER_PICTURES;
+async function picture(name) {
+  if (!pictures) return;
+  const file = path.resolve(pictures, name.replaceAll(/[^a-z]+/gi, '-')+'.png');
+  fs.mkdirSync(pictures, {recursive:true});
+  if (isWindows) await ps(`Add-Type -AssemblyName System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save('${file}')`);
+  else execFileSync('import', ['-window', 'root', file]);
+}
+
+let failed = 0, terminal;
 try {
   let target;
   for (const end = Date.now()+20000; !target;) {
@@ -202,8 +215,11 @@ try {
     socket.onopen = resolve;
     socket.onerror = () => reject(new Error('The page can not be reached'));
   });
+  // He works in a terminal, and that has the keyboard.
+  if (isWindows) terminal = await ps(`(Start-Process cmd '/c title garden & ping -n 300 127.0.0.1' -PassThru).Id; Start-Sleep 2`);
   for (const [name, check] of Object.entries(checks)) {
-    try { await check(); console.log('ok   '+name); } catch (error) { failed++; console.log('FAIL '+name+'\n     '+error.message); await away(); }
+    try { await check(); console.log('ok   '+name); } catch (error) { failed++; console.log('FAIL '+name+'\n     '+error.message); await picture('FAIL '+name); await away(); }
+    await picture(name);
   }
   const ended = once(app, 'exit');
   if (isWindows) execFileSync('taskkill', ['/PID', String(app.pid)], {stdio:'ignore'}); else app.kill();
@@ -214,6 +230,7 @@ try {
   console.log('FAIL '+error.message);
 } finally {
   app.kill('SIGKILL');
+  if (terminal) try { execFileSync('taskkill', ['/F', '/T', '/PID', terminal], {stdio:'ignore'}); } catch {}
   if (shell) shell.kill();
   socket?.close();
   await pause(300);

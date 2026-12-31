@@ -95,38 +95,60 @@ private func sleeper(_ variables: [String: String]) throws -> Process {
 #if os(Windows)
 private let system = "C:/Windows/System32/"
 
-@Test func aCommandRunsOnWindows() throws {
-    let ran = try runCommand(system + "cmd.exe", ["/d", "/c", "echo hi& exit 3"], timeout: 10)
-    #expect(String(decoding: ran.output, as: UTF8.self) == "hi\r\n")
-    #expect(ran.status == 3)
-    let start = Date.now
-    #expect(throws: CommandTimeout.self) { try runCommand(system + "ping.exe", ["-n", "20", "127.0.0.1"], timeout: 0.5) }
-    #expect(Date.now.timeIntervalSince(start) < 5)
+/// One after the other. Swift hands each program all that it opens just then for the others, and only calls one ended when nobody holds that any more.
+@Suite(.serialized) struct ProgramsOnWindows {
+    @Test func aCommandRunsOnWindows() throws {
+        let ran = try runCommand(system + "cmd.exe", ["/d", "/c", "echo hi& exit 3"], timeout: 10)
+        #expect(String(decoding: ran.output, as: UTF8.self) == "hi\r\n")
+        #expect(ran.status == 3)
+        let start = Date.now
+        #expect(throws: CommandTimeout.self) { try runCommand(system + "ping.exe", ["-n", "20", "127.0.0.1"], timeout: 0.5) }
+        #expect(Date.now.timeIntervalSince(start) < 5)
+    }
+
+    @Test func aClaudeIsReadFromWindows() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "tracker-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: URL(filePath: system + "ping.exe"), to: folder.appending(path: "claude.exe"))
+        let process = Process()
+        process.executableURL = folder.appending(path: "claude.exe")
+        process.arguments = ["-n", "30", "127.0.0.1"]
+        process.standardOutput = FileHandle.nullDevice
+        process.environment = ProcessInfo.processInfo.environment.merging(["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some=Terminal", "SECRET": "1"]) { $1 }
+        try process.run()
+        defer { process.terminate() }
+        let pid = process.processIdentifier, read = try #require(try claudeProcess(pid: pid))
+        #expect(read.environment == ["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some=Terminal"])
+        #expect(read.parents.prefix(2) == [pid, ProcessInfo.processInfo.processIdentifier])
+        #expect(abs(read.startedAt.timeIntervalSinceNow) < 10)
+        // Claude asks Windows this way for what it notes.
+        let asked = try runCommand(system + "WindowsPowerShell/v1.0/powershell.exe",
+                                   ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter 'ProcessId=\(pid)').CreationDate.Ticks"], timeout: 30)
+        let ticks = String(decoding: asked.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(abs(try #require(startTime(ticks: ticks)).timeIntervalSince(read.startedAt)) < 0.001)
+        process.terminate()
+        process.waitUntilExit()
+        #expect(try claudeProcess(pid: pid) == nil)
+    }
+
+    @Test func aQuoteInThePathReachesTheShellAsItIs() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "it's ’quoted’ $HOME; (here) \(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let command = resumeCommand("a", in: nativePath(folder))
+        let ran = try runCommand(system + "WindowsPowerShell/v1.0/powershell.exe",
+                                 ["-NoProfile", "-Command", "function claude { [Console]::Out.Write((Split-Path -Leaf $PWD).Length.ToString() + ' ' + ($args -join ' ')) }; \(command)"], timeout: 30)
+        #expect(String(decoding: ran.output, as: UTF8.self) == "\(folder.lastPathComponent.utf16.count) --resume a")
+    }
 }
 
-@Test func aClaudeIsReadFromWindows() throws {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "tracker-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try FileManager.default.copyItem(at: URL(filePath: system + "ping.exe"), to: folder.appending(path: "claude.exe"))
-    let process = Process()
-    process.executableURL = folder.appending(path: "claude.exe")
-    process.arguments = ["-n", "30", "127.0.0.1"]
-    process.standardOutput = FileHandle.nullDevice
-    process.environment = ProcessInfo.processInfo.environment.merging(["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some=Terminal", "SECRET": "1"]) { $1 }
-    try process.run()
-    defer { process.terminate() }
-    let pid = process.processIdentifier, read = try #require(try claudeProcess(pid: pid))
-    #expect(read.environment == ["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some=Terminal"])
-    #expect(read.parents.prefix(2) == [pid, ProcessInfo.processInfo.processIdentifier])
-    #expect(abs(read.startedAt.timeIntervalSinceNow) < 10)
-    // Claude asks Windows this way for what it notes.
-    let asked = try runCommand(system + "WindowsPowerShell/v1.0/powershell.exe",
-                               ["-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter 'ProcessId=\(pid)').CreationDate.Ticks"], timeout: 30)
-    let ticks = String(decoding: asked.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-    #expect(abs(try #require(startTime(ticks: ticks)).timeIntervalSince(read.startedAt)) < 0.001)
-    process.terminate()
-    process.waitUntilExit()
-    #expect(try claudeProcess(pid: pid) == nil)
+@Test func onePathHasOneSpellingOnWindows() throws {
+    #expect(plainPath(#"c:\Users\sample/a.md"#) == "C:/Users/sample/a.md")
+    #expect(["/c/Users/a.md", "/d", "/garden/a.md", #"D:\a.md"#].map(plainShellPath) == ["C:/Users/a.md", "D:/", "/garden/a.md", "D:/a.md"])
+    let start = Date(timeIntervalSince1970: 1_772_442_000)
+    func facts(_ id: String, _ prompt: String) -> Facts { Facts(sessionID: id, cwd: "C:/", firstPrompt: prompt, startedAt: start, lastMessageAt: start) }
+    let prompts = [#"Read C:\Users\sample\.claude\handoffs\garden\bed.md first."#, "Go on with c:/Users/sample/.claude/handoffs/garden/bed.md", "See /c/Users/sample/.claude/handoffs/garden/bed.md."]
+    let built = buildThreads(facts: prompts.enumerated().map { facts("\($0.offset)", $0.element) }, live: [], worktrees: [], saved: Saved(), now: start)
+    #expect(built.map(\.sessions.count) == [3])
 }
 #endif
 #endif

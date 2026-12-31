@@ -32,9 +32,14 @@ jobs:
         with: { node-version: 24 }
       - run: node --test Tests/EditorChecks.js
       - run: node scripts/bundle.mjs
+      - run: echo "TRACKER_PICTURES=build/pictures" >> "$GITHUB_ENV"
+        shell: bash
       - if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb xfwm4 xdotool dbus-x11
+          sudo apt-get update && sudo apt-get install -y xvfb xfwm4 xdotool dbus-x11 imagemagick
           xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -c 'xfwm4 & sleep 3; node Tests/DesktopChecks.mjs'
       - if: runner.os == 'Windows'
         run: node Tests/DesktopChecks.mjs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'pictures-${{ matrix.os }}', path: build/pictures, retention-days: 5 }

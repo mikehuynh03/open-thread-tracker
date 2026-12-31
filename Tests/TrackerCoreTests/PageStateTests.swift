@@ -128,7 +128,7 @@ private func only(_ facts: Facts, _ live: Live? = nil, saved: Saved = Saved()) t
 @Test func aClosedSessionCanReopenOnlyWhileItsFolderExists() throws {
     #expect(try only(facts("a", cwd: middle)).canReopen)
     #expect(try !only(facts("a", cwd: "/gone/for/good")).canReopen)
-    #expect(try !only(facts("a", cwd: "/etc/hosts")).canReopen)
+    #expect(try !only(facts("a", cwd: aFile)).canReopen)
     #expect(try only(facts("a", cwd: "/gone/for/good"), live("a")).canReopen)
     #expect(try only(facts("a", cwd: "/gone/for/good")).problem == "Its folder is gone")
     #expect(page([facts("a", cwd: middle)], worktree: String(middle.dropLast())).threads[0].sessions[0].canReopen)

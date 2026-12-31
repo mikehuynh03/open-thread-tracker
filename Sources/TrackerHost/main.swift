@@ -208,6 +208,9 @@ final class Host {
             tracker_hot(window, hot, Int32(hot.count))
         case "typing":
             type(message.on == true)
+        #elseif os(Windows)
+        case "typing":
+            Task.detached { tracker_give_back() }
         #endif
         case "tuck":
             isTucked = message.on ?? false

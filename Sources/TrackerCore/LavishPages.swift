@@ -20,7 +20,7 @@ public struct LavishPages {
         let stamp = Refresher.Stamp(file)
         if stamp != self.stamp {
             let state = try? JSONDecoder().decode(State.self, from: Data(contentsOf: file))
-            pages = Set(state?.sessions.values.filter { $0.status != "ended" }.compactMap(\.file) ?? [])
+            pages = Set(state?.sessions.values.filter { $0.status != "ended" }.compactMap { $0.file.map(plainPath) } ?? [])
             self.stamp = stamp
         }
         return pages

@@ -304,10 +304,10 @@ private func handoffs(_ block: Block) -> [String] {
     guard block.type == "tool_use" else { return [] }
     switch block.name {
     case "Write", "Edit":
-        return [block.input?.file_path].compactMap { $0 }.filter { $0.contains("/.claude/handoffs/") }
+        return [block.input?.file_path].compactMap { $0.map(plainPath) }.filter { $0.contains("/.claude/handoffs/") }
     case "Bash":
         guard let script = block.input?.command, script.contains(".claude/handoffs") else { return [] }
-        return writtenFiles(script).filter { $0.hasPrefix("/") && $0.contains("/.claude/handoffs/") }
+        return writtenFiles(script).map(plainShellPath).filter { ($0.hasPrefix("/") || isAbsolute($0)) && $0.contains("/.claude/handoffs/") }
     default:
         return []
     }
@@ -319,11 +319,12 @@ private func lavishPages(_ block: Block, cwd: String) -> [String] {
     guard block.type == "tool_use", block.name == "Bash", let command = block.input?.command, isForLavish(command) else { return [] }
     let script = withoutHereDocs(command)
     guard isForLavish(script) else { return [] }
-    var variables = ["HOME": NSHomeDirectory()]
-    var folder: String? = cwd
+    var variables = ["HOME": homeFolder]
+    var folder: String? = plainPath(cwd)
     var pages: [String] = []
     func absolute(_ path: String) -> String? {
-        guard !path.hasPrefix("/") else { return URL(filePath: path).standardized.path }
+        let path = plainShellPath(path)
+        guard !path.hasPrefix("/"), !isAbsolute(path) else { return URL(filePath: path).standardized.path }
         return folder.map { URL(filePath: "\($0)/\(path)").standardized.path }
     }
     let step = #/(?:^|[\s;&(])(?:(?<name>[A-Za-z_]\w*)=(?<value>(?:"[^"\n]*"|'[^'\n]*'|[^\s"'<>|;&()])*)|cd\s+(?<folder>(?:"[^"\n]*"|'[^'\n]*'|[^\s"'<>|;&()])+))|(?<word>(?:"[^"\n]*"|'[^'\n]*'|[^\s"'<>|;&()])+)/#
@@ -341,7 +342,7 @@ private func lavishPages(_ block: Block, cwd: String) -> [String] {
 
 /// The files a script writes with `>`, `>>` or `tee`, following variables it sets itself with a plain `NAME=path`.
 private func writtenFiles(_ script: String) -> [String] {
-    var variables = ["HOME": NSHomeDirectory()]
+    var variables = ["HOME": homeFolder]
     var files: [String] = []
     let step = #/(?:^|[\s;&(])(?<name>[A-Za-z_]\w*)=(?<value>(?:"[^"\n]*"|'[^'\n]*'|[^\s"'<>|;&()])*)|(?:>|\btee(?:\s+-a)?\s)\s*(?<file>(?:"[^"\n]*"|'[^'\n]*'|[^\s"'<>|;&()])+)/#
     for match in withoutHereDocs(script).matches(of: step) {
@@ -356,7 +357,7 @@ private func writtenFiles(_ script: String) -> [String] {
 
 /// What the shell makes of one word, or nil when that takes more than the known variables.
 private func expand(_ word: Substring, _ variables: [String: String]) -> String? {
-    var result = word == "~" || word.hasPrefix("~/") ? NSHomeDirectory() : ""
+    var result = word == "~" || word.hasPrefix("~/") ? homeFolder : ""
     for piece in word.dropFirst(result.isEmpty ? 0 : 1).matches(of: #/'([^']*)'|"([^"]*)"|[^"']+/#) {
         if let literal = piece.1 {
             result += literal

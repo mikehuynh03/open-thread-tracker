@@ -2,6 +2,7 @@
 #include "ctracker.h"
 #include <windows.h>
 #include <tlhelp32.h>
+#include <dwmapi.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -58,6 +59,18 @@ static HWND console_of(int32_t process) {
     return window && counts(window) ? window : NULL;
 }
 
+static bool front(HWND window) {
+    // Windows only listens to the program that got the last input. This press of no key makes it this one.
+    INPUT nothing = {.type = INPUT_KEYBOARD, .ki = {.wVk = 0xE8, .dwFlags = KEYEVENTF_KEYUP}};
+    SendInput(1, &nothing, sizeof nothing);
+    SetForegroundWindow(window);
+    for (int tries = 0; tries < 50; tries++) {
+        if (GetForegroundWindow() == window) return true;
+        Sleep(10);
+    }
+    return false;
+}
+
 TrackerRaise tracker_raise(const int32_t *processes, int32_t count, const char *hint) {
     wchar_t wide[512] = L"";
     if (hint) MultiByteToWideChar(CP_UTF8, 0, hint, -1, wide, 512);
@@ -70,15 +83,24 @@ TrackerRaise tracker_raise(const int32_t *processes, int32_t count, const char *
     }
     if (!window) return TrackerNoWindow;
     if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
-    // Windows only listens to the program that got the last input. This press of no key makes it this one.
-    INPUT nothing = {.type = INPUT_KEYBOARD, .ki = {.wVk = 0xE8, .dwFlags = KEYEVENTF_KEYUP}};
-    SendInput(1, &nothing, sizeof nothing);
-    SetForegroundWindow(window);
-    for (int tries = 0; tries < 50; tries++) {
-        if (GetForegroundWindow() == window) return TrackerRaised;
-        Sleep(10);
-    }
-    return TrackerRefused;
+    return front(window) ? TrackerRaised : TrackerRefused;
+}
+
+static BOOL CALLBACK below(HWND window, LPARAM parameter) {
+    // Apps that sleep, and those on another virtual desktop, have windows that only seem to be in sight.
+    DWORD cloaked = 0;
+    DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
+    // The row itself never takes the keyboard while nothing is typed there.
+    if (cloaked || !counts(window) || IsIconic(window) || GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_NOACTIVATE) return TRUE;
+    *(HWND *)parameter = window;
+    return FALSE;
+}
+
+void tracker_give_back(void) {
+    // Without any window the desktop takes it.
+    HWND window = GetShellWindow();
+    EnumWindows(below, (LPARAM)&window);
+    if (window) front(window);
 }
 
 int32_t tracker_front(void) {

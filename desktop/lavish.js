@@ -1,7 +1,7 @@
 // Where Lavish serves a page's file, as in LavishPages.swift. A missing package must never trigger a registry lookup or install.
 const {spawn} = require('node:child_process');
 const {createHash} = require('node:crypto');
-const net = require('node:net');
+const net = require('node:net'), path = require('node:path');
 
 function isServing(port) {
   return new Promise(resolve => {
@@ -22,7 +22,9 @@ function start(file) {
   });
 }
 
-exports.address = async (file, port = 4387) => {
+exports.address = async (page, port = 4387) => {
+  // Lavish counts with the path as the system itself writes it.
+  const file = path.resolve(page);
   if (!await isServing(port)) await start(file);
   return `http://127.0.0.1:${port}/session/${createHash('sha256').update(file).digest('hex').slice(0, 16)}`;
 };

@@ -89,11 +89,11 @@ let canForbid = false
 let canForbid = true
 #endif
 
-/// Three folders that are on every computer, one in the other.
+/// Three folders that are on every computer, one in the other, and a file.
 #if os(Windows)
-let top = "C:/", middle = "C:/Windows", deep = "C:/Windows/System32"
+let top = "C:/", middle = "C:/Windows", deep = "C:/Windows/System32", aFile = "C:/Windows/System32/drivers/etc/hosts"
 #else
-let top = "/", middle = "/usr", deep = "/usr/bin"
+let top = "/", middle = "/usr", deep = "/usr/bin", aFile = "/etc/hosts"
 #endif
 
 @Test(.enabled(if: canForbid)) func aFileThatCannotBeReadIsAnErrorAndStaysWhereItIs() throws {

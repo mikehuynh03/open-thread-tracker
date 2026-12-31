@@ -81,9 +81,11 @@ function watch() {
 function type(on) {
   isTyping = on;
   if (isLinux) return tell({type:'typing', on});
+  const hasKeyboard = window.isFocused();
   window.setFocusable(on);
   if (on) window.focus();
-  else window.blur();
+  // Electron would give it to any window that happens to come next, even one that nobody sees.
+  else if (hasKeyboard) tell({type:'typing', on});
 }
 
 function showMenu(name) {

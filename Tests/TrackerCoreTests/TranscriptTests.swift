@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import TrackerCore
+@testable import TrackerCore
 
 func fixture(_ name: String) throws -> Data {
     try Data(contentsOf: Bundle.module.resourceURL!.appending(path: "Fixtures/\(name)"))
@@ -356,8 +356,8 @@ private func command(_ time: String, _ name: String, _ arguments: String, _ more
         runs("09:05:00.000", "Bash", ["command": "cat > ~/.claude/handoffs/d.md <<'EOF'\n> ~/.claude/handoffs/e.md\nEOF"]),
         runs("09:06:00.000", "Bash", ["command": "echo hi | tee -a \"$HOME/.claude/handoffs/f/f.md\""]),
         runs("09:07:00.000", "mcp__sample__put", ["file_path": ["odd": true]]))
-    #expect(read?.handoffsWritten == ["/Users/sample/.claude/handoffs/a.md", NSHomeDirectory() + "/.claude/handoffs/d.md",
-                                      NSHomeDirectory() + "/.claude/handoffs/f/f.md"])
+    #expect(read?.handoffsWritten == ["/Users/sample/.claude/handoffs/a.md", homeFolder + "/.claude/handoffs/d.md",
+                                      homeFolder + "/.claude/handoffs/f/f.md"])
     #expect(read?.lastMessageAt == date("09:07:00.000"))
 }
 
@@ -366,7 +366,7 @@ private func wrote(_ command: String) throws -> [String]? {
 }
 
 @Test func handoffsWrittenThroughAVariableCount() throws {
-    let bed = NSHomeDirectory() + "/.claude/handoffs/bed/bed.md"
+    let bed = homeFolder + "/.claude/handoffs/bed/bed.md"
     #expect(try wrote("H=~/.claude/handoffs/bed/bed.md\ncat > $H <<'EOF'\nText\nEOF") == [bed])
     #expect(try wrote("H=\"$HOME/.claude/handoffs/bed/bed.md\"; echo x >> \"$H\"") == [bed])
     #expect(try wrote("cd /tmp && export H='/Users/sample/.claude/handoffs/bed.md' && echo x | tee ${H}") == ["/Users/sample/.claude/handoffs/bed.md"])
@@ -375,7 +375,7 @@ private func wrote(_ command: String) throws -> [String]? {
 }
 
 @Test func handoffsAfterAHereDocCount() throws {
-    let folder = NSHomeDirectory() + "/.claude/handoffs/"
+    let folder = homeFolder + "/.claude/handoffs/"
     #expect(try wrote("H=~/.claude/handoffs\ncat > $H/a.md <<'EOF'\n> $H/quoted.md\nEOF\ncat > $H/b.md <<EOF\nText\nEOF") == [folder + "a.md", folder + "b.md"])
 }
 
@@ -393,7 +393,7 @@ private func opened(_ commands: String...) throws -> [String]? {
 }
 
 @Test func pagesAreTheOnesItOpenedOrPolled() throws {
-    let garden = "/Users/sample/Work/garden/.lavish/", home = NSHomeDirectory()
+    let garden = "/Users/sample/Work/garden/.lavish/", home = homeFolder
     #expect(try opened("bash ~/skills/lx.sh .lavish/beds.html") == [garden + "beds.html"], "from the session's folder")
     #expect(try opened("npx -y lavish-axi poll ./.lavish/beds.html --agent-reply \"See the beds\"") == [garden + "beds.html"])
     #expect(try opened("lx.sh ~/pond/.lavish/fish.html", "lx.sh reply \"$HOME/pond/.lavish/fish 2.html\"") == [home + "/pond/.lavish/fish.html", home + "/pond/.lavish/fish 2.html"])
@@ -403,7 +403,7 @@ private func opened(_ commands: String...) throws -> [String]? {
 }
 
 @Test func pagesComeInOrderOfLastUse() throws {
-    #expect(try opened("lx.sh /g/a.html", "lx.sh /g/b.html", "lx.sh poll /g/a.html") == ["/g/b.html", "/g/a.html"])
+    #expect(try opened("lx.sh /bed/a.html", "lx.sh /bed/b.html", "lx.sh poll /bed/a.html") == ["/bed/b.html", "/bed/a.html"])
 }
 
 @Test func aPageThatIsOnlyReadOrEditedDoesNotCount() throws {
