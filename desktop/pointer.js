@@ -20,8 +20,10 @@
   addEventListener('mousemove', event => {
     // The button can come up where the page doesn't hear of it, as over the right-click menu.
     if (isPressed && !(event.buttons & 1)) release();
-    if (isPressed) tracker.drag(event.clientX, event.clientY);
-    else if (!isSilent()) tracker.pointer(event.clientX, event.clientY);
+    if (isPressed) {
+      tracker.drag(event.clientX, event.clientY);
+      webkit.messageHandlers.tracker.postMessage({type:'pulled', rect:surface.getBoundingClientRect().toJSON()});
+    } else if (!isSilent()) tracker.pointer(event.clientX, event.clientY);
   });
   document.documentElement.addEventListener('mouseleave', () => { if (!isPressed && !isSilent()) tracker.leave(); });
 })();

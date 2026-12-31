@@ -26,7 +26,7 @@ const titleBar = 40;
 
 let window, host, tray, menu, ending = false;
 let isLoaded = false, isClear = true, isPressed = false, isTyping = false, isIgnoring;
-let state, tucked = false, held = false, place = null, orca, room = {}, hot = [];
+let state, tucked = false, held = false, place = null, orca, room = {}, hot = [], pulled;
 
 const tell = message => { if (host?.stdin.writable) host.stdin.write(JSON.stringify(message)+'\n'); };
 const run = code => { if (isLoaded && !ending) window.webContents.executeJavaScript(code).catch(() => {}); };
@@ -64,7 +64,7 @@ function cut() {
   // What he pulls is no longer where it was, and the pointer would seem to leave it.
   tell({type:'hot', rects:(isPressed ? [all] : hot).map(r => whole({x:r.x*scaleFactor, y:r.y*scaleFactor, width:r.width*scaleFactor, height:r.height*scaleFactor}))});
   // Electron takes no rectangles at all for a window without any part to show.
-  const shown = isClear ? [room.width === undefined ? all : room] : hot;
+  const shown = isClear ? [room.width === undefined ? all : room] : pulled ? [pulled] : hot;
   window.setShape(shown.map(whole));
 }
 
@@ -99,7 +99,9 @@ function receive(message) {
   switch (message.type) {
     case 'room': room = message; return cut();
     case 'hot': hot = message.rects; return cut();
-    case 'press': isPressed = message.on; follow(); return cut();
+    case 'press': isPressed = message.on; pulled = null; follow(); return cut();
+    // Only what is on show can be seen of it, where nothing can be clear.
+    case 'pulled': if (isClear) return; pulled = message.rect; return cut();
     case 'typing': return type(message.on);
     case 'menu': return message.name === null ? menu?.closePopup(window) : showMenu(message.name);
     case 'tuck': tucked = message.on; showTucked(); return tell(message);
