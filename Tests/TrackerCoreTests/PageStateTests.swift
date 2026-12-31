@@ -33,10 +33,10 @@ private func only(_ facts: Facts, _ live: Live? = nil, saved: Saved = Saved()) t
     func row(_ place: OtherApp, icons: [String: String]) -> PageState.Session {
         page([facts("a")], [Live(sessionID: "a", status: .busy, spot: .app(place), project: "allotment")], appIcons: icons).threads[0].sessions[0]
     }
-    let warp = OtherApp(app: URL(filePath: "/Applications/Warp.app"))
-    #expect(row(warp, icons: ["a": "0a1b.png"]).app == "Warp")
-    #expect(row(warp, icons: ["a": "0a1b.png"]).appIcon == "tracker://p/0a1b.png")
-    #expect(row(warp, icons: [:]).app == "Warp" && row(warp, icons: [:]).appIcon == nil)
+    let inZed = OtherApp(app: URL(filePath: zed))
+    #expect(row(inZed, icons: ["a": "0a1b.png"]).app == "Zed")
+    #expect(row(inZed, icons: ["a": "0a1b.png"]).appIcon == "tracker://p/0a1b.png")
+    #expect(row(inZed, icons: [:]).app == "Zed" && row(inZed, icons: [:]).appIcon == nil)
     #expect(row(OtherApp(app: nil), icons: ["a": "0a1b.png"]).appIcon == nil)
     let inOrca = page([facts("a")], [live("a")], appIcons: ["a": "0a1b.png"]).threads[0].sessions[0]
     #expect(inOrca.app == nil && inOrca.appIcon == "tracker://p/0a1b.png", "the page names Orca itself")
