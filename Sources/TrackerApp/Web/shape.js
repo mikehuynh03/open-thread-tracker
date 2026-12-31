@@ -1,7 +1,7 @@
 // The one surface: how big it is, where it hangs, how it moves, and the tiles on it.
 window.shape = (() => {
   const surface = document.querySelector('.shape');
-  let width = 0, height = 0;
+  let width = 0, height = 0, outset = 0;
   // Of the icons and tools. What unfolds hangs from them.
   const rowHeight = 58;
   // The corner of the page it hangs from, and how far from there. It unfolds away from it, so the row stays where it is.
@@ -14,8 +14,16 @@ window.shape = (() => {
 
   // `jump` is for news from outside: only what he does himself may move something. 'width' lets the height glide.
   // Tells whether the size is a new one.
-  function resize(newWidth, newHeight, jump) {
-    if (width === newWidth && height === newHeight) return false;
+  function resize(newWidth, newHeight, jump, extra, label) {
+    // Keep the icons fixed. Near an edge the panel grows inward, and the tools always need 80px.
+    let spread = x <= rowHeight ? 0 : Math.max(0,Math.min(x-14,extra/2,extra-80));
+    const opposite = label && spread >= 100;
+    if (label && !opposite) spread = Math.min(spread,Math.max(0,extra-80-label-24));
+    surface.classList.toggle('opposite',!!opposite);
+    surface.style.setProperty('--label',Math.max(0,spread-24)+'px');
+    if (outset === spread && width === newWidth && height === newHeight) return false;
+    outset = spread;
+    surface.style.setProperty('--outset',outset+'px');
     width = newWidth;
     height = newHeight;
     surface.style.transitionProperty = jump === 'width' ? 'height' : jump ? 'none' : '';
@@ -47,7 +55,7 @@ window.shape = (() => {
   }
 
   // Where the surface ends up. Its own rect lies while it moves. A pull counts only when he lets go.
-  function goal() { return new DOMRect(left ? x : innerWidth-x-width,up ? innerHeight-y-height : y,width,height); }
+  function goal() { return new DOMRect(left ? x-outset : innerWidth-x-width+outset,up ? innerHeight-y-height : y,width,height); }
 
   // Of that, the part with the icons.
   function row() {
@@ -170,7 +178,9 @@ window.shape = (() => {
     surface.querySelector('.problem').before(paint);
     paints = [...under,paint];
     const r = goal(), end = (far, n) => far ? 'calc(100% - '+n+'px)' : n+'px';
-    const place = 'px at '+end(!left,left ? x-r.x : r.right-x)+' '+end(up,rowHeight/2)+')';
+    const across = (left ? x-r.x : r.right-x)-outset;
+    const origin = 'calc('+end(!left,across)+(left ? ' + ' : ' - ')+'var(--outset))';
+    const place = 'px at '+origin+' '+end(up,rowHeight/2)+')';
     play(paint,[{clipPath:'circle(14'+place},{clipPath:'circle('+Math.hypot(width,height)+place}],240,'cubic-bezier(.25,.6,.4,1)').onfinish = () => {
       for (const old of under) old.remove();
       paints = paints.filter(p => !under.includes(p));

@@ -1013,7 +1013,8 @@ window.tracker = (() => {
       } else cut();
       height += line+unfolded.offsetHeight;
     }
-    const isNew = shape.resize(width,height,tucked ? news : jump);
+    const extra = unfolded ? width-row-18 : 0;
+    const isNew = shape.resize(width,height,tucked ? news : jump,extra,two && !line ? named.offsetWidth : 0);
     const moved = hang(stay,news);
     fit();
     findMoved();

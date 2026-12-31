@@ -3,13 +3,14 @@ html{--spring:cubic-bezier(.22,1.2,.36,1);color:#1d1d1f;font:16px/1.45 system-ui
 button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer}
 :focus-visible{outline:3px solid #6ea8ff;outline-offset:2px}
 .defs{position:absolute;width:0;height:0}
-.shape{position:absolute;z-index:3;top:var(--y);right:var(--x);border-radius:22px;color:#fff;transition:width .24s cubic-bezier(.2,1.04,.3,1),height .24s cubic-bezier(.2,1.04,.3,1)}
+@property --outset{syntax:"<length>";inherits:true;initial-value:0px}
+.shape{position:absolute;z-index:3;top:var(--y);right:calc(var(--x) - var(--outset));border-radius:22px;color:#fff;transition:--outset .24s cubic-bezier(.2,1.04,.3,1),width .24s cubic-bezier(.2,1.04,.3,1),height .24s cubic-bezier(.2,1.04,.3,1)}
 .shape:before,.shape:after{content:""}.shape:before,.shape:after,.clip{position:absolute;inset:0;border-radius:inherit}
 .shape:before{background:linear-gradient(#30333b,#23252c);box-shadow:0 0 0 .5px rgba(0,0,0,.5),0 1px 2px rgba(0,0,0,.2),0 14px 36px -8px rgba(0,0,0,.5)}
 .shape:after{z-index:4;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 1px rgba(255,255,255,.09);pointer-events:none}
 /* Not `hidden`, or the focus and the arrow keys could scroll it while it is still small. */
 .clip{overflow:clip}
-.icons{position:absolute;z-index:3;top:9px;right:9px;display:flex;gap:9px}
+.icons{position:absolute;z-index:3;top:9px;right:calc(9px + var(--outset));display:flex;gap:9px}
 .p{position:relative;z-index:1;width:40px;height:40px;border-radius:12px}
 /* A press on one that is off still has to reach the row, which he can pull. */
 .p:disabled{pointer-events:none}
@@ -22,7 +23,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 .dot.first{top:-5px;right:-5px;width:15px;height:15px}
 .run{position:absolute;left:50%;bottom:-6px;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:#7fbcff;box-shadow:0 0 0 2.5px #26282f}
 .ring{position:absolute;top:-4.5px;right:-4.5px;width:49px;height:49px;color:#f4bd4a;stroke-width:2.1;pointer-events:none;transition:opacity .15s .1s,transform .46s cubic-bezier(.3,1.15,.4,1)}
-.tools,.problem{position:absolute;top:0;right:calc(9px + var(--icons));height:58px;display:flex;align-items:center}
+.tools,.problem{position:absolute;top:0;right:calc(9px + var(--icons) + var(--outset));height:58px;display:flex;align-items:center}
 .tools{width:80px;opacity:0;visibility:hidden;transition:opacity .14s,visibility .14s}.shape.open .tools{opacity:1;visibility:visible;transition-property:opacity}
 .tool{display:grid;place-items:center;width:36px;height:40px;border-radius:12px;color:#c9ccd4}.tool svg{width:19px;height:19px}
 .tool.hover,.tool[aria-expanded=true]{background:rgba(255,255,255,.11);color:#fff}
@@ -129,14 +130,16 @@ mark,.rw i{pointer-events:none}mark{background:none;color:#ffcf6b}
 .rw:disabled{opacity:.65;cursor:default}
 
 /* In a left corner, or in one at the bottom, everything hangs the other way round. What he reads keeps its order. */
-.left{--side:0;right:auto;left:var(--x)}.up{--end:100%;--out:to top;top:auto;bottom:var(--y)}
+.left{--side:0;right:auto;left:calc(var(--x) - var(--outset))}.up{--end:100%;--out:to top;top:auto;bottom:var(--y)}
 /* At the top the photos cover the place where the colour begins. Here it is the words, so it has to be full where they end. */
 .up{--dark:36px;--full:70px}.up .item{padding-bottom:12px}
-.left .icons{right:auto;left:9px}.up .icons{top:auto;bottom:9px}
+.left .icons{right:auto;left:calc(9px + var(--outset))}.up .icons{top:auto;bottom:9px}
 .left .ring{right:auto;left:-4.5px}
-.left .tools,.left .problem{right:auto;left:calc(9px + var(--icons))}.up .tools,.up .problem,.up .name{top:auto;bottom:0}
+.left .tools,.left .problem{right:auto;left:calc(9px + var(--icons) + var(--outset))}.up .tools,.up .problem,.up .name{top:auto;bottom:0}
 .left .tools{flex-direction:row-reverse}.left .problem{padding:0 5px 0 12px}
 .left .name{left:auto;right:21px}.left.titled .name{left:0;right:auto}.up.titled .name{top:auto;height:40px;padding-top:8px}
+.opposite .name{left:auto;right:21px;max-width:min(158px,var(--label))}
+.left.opposite .name{left:21px;right:auto}
 .up .tuck svg{rotate:180deg}
 .left .few{right:auto;left:0}.up .few{top:auto;bottom:0}
 .left .fan,.left .finder{right:auto;left:0}.up .fan,.up .finder{top:auto;bottom:58px}

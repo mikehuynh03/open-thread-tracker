@@ -1671,6 +1671,28 @@
     search('fern9'); press(...middle(row('fern9')));
     check('typing a new search immediately releases its results',count('open')===opens+1 && last('open').id==='fern9');
   }
+  // ---- part expansion
+  tracker.place({corner:'tr',x:Math.floor((innerWidth-107)/2),y:60});
+  show([fish,beds,herbs]);
+  const anchor = box($('.icons')), centre = anchor.x+anchor.width/2;
+  for (const project of ['garden','pond','garden']) {
+    await openCard($('.p[data-pj='+project+']'));
+    const fan = $('.fan');
+    check(project+' opens around the same icons',isAt($('.icons'),anchor) && isAt(surface,goal()) &&
+      Math.abs(middle(fan)[0]-centre)<1 && box(fan).width===(project==='garden' ? 516 : 334));
+    check('the tools and cards remain reachable',[$('.find'),$('.tuck'),...$$('.hit')].every(isInHot));
+  }
+  await leave();
+  check('closing returns to the same row',isAt($('.icons'),anchor) && !$('.fan'));
+  const [px,py] = middle($('.p'));
+  $('.p').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,clientX:px,clientY:py}));
+  tracker.drag(120,150);
+  tracker.drop();
+  await until(atRest);
+  await leave();
+  const near = box($('.icons'));
+  await openCard($('.p[data-pj=garden]'));
+  check('near the left edge only the panel shifts inward',isAt($('.icons'),near) && goal().left===14 && isAt(surface,goal()));
   // ---- part place
   const few = $('.few'), ring = $('.ring'), badge = $('.few b'), tools = () => [$('.tuck'),$('.find')];
   const mouse = (type,node,x,y) => node?.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,detail:1,clientX:x,clientY:y}));
@@ -1757,13 +1779,14 @@
   end('open'); await leave();
 
   // By everything else of the row, and by the collapsed icon.
-  for (const [what,at] of [['the tool',() => middle($('.find'))],['the ground',() => [goal().x+4,goal().bottom-29]],['the ground between',() => [box(icon('birch')).right+4,goal().bottom-29]]]) {
+  for (const [what,at] of [['the tool',() => middle($('.find'))],['the ground',() => [box($('.icons')).x-5,goal().bottom-29]],['the ground between',() => [box(icon('birch')).right+4,goal().bottom-29]]]) {
     tracker.pointer(...middle(icon('birch'))); await until(() => isShown($('.find')) && atRest());
-    const [px,py] = at(), places = count('place'), corner = gaps('bl'), end = goal().x+rowWidth(4);
+    const [px,py] = at(), places = count('place'), start = box($('.icons')).x-9, end = start+rowWidth(4);
+    const corner = [start,innerHeight-goal().bottom];
     // The tools go in, and then the row comes under his hand.
     const more = px>end ? px-end+20 : 0;
     pull(px,py,px+20,py-30);
-    check('by '+what,count('place')===places+1 && put()==='bl,'+corner.split(',').map((n,i) => Math.round(+n+[20+more,30][i])).join() && !$('.fan,.finder') && (what==='the tool')===more>0);
+    check('by '+what,count('place')===places+1 && put()==='bl,'+corner.map((n,i) => Math.round(n+[20+more,30][i])).join() && !$('.fan,.finder') && (what==='the tool')===more>0);
     await leave();
   }
   // What he holds folds in with the photos. The shape doesn't jump, and never leaves his hand.
