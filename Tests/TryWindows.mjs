@@ -56,8 +56,6 @@ const click = () => ps('[W.U]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Millisec
 
 let recorder, tracker;
 try {
-  try { console.log(await ps('Set-DisplayResolution -Width 1440 -Height 900 -Force')); } catch {}
-  await pause(1500);
   execSync('npm install -g @anthropic-ai/claude-code@2.1.358', {stdio:'inherit'});
   const root = execSync('npm root -g', {encoding:'utf8'}).trim(), work = path.join(home, 'work');
   const claude = fs.readdirSync(root, {recursive:true}).map(String).filter(name => /claude\.exe$/i.test(name));
