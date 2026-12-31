@@ -192,6 +192,19 @@ const checks = {
   },
 };
 
+// It has to be a window of X11 there. Electron only takes that at its start, so the app starts a second copy of itself and ends.
+async function startsUnderWayland() {
+  const other = String(port+500), mine = args.filter(one => one !== '--ozone-platform=x11').map(one => one.replace(String(port), other));
+  const first = spawn(program, mine, {env:{...env, WAYLAND_DISPLAY:'none'}, stdio:'ignore'});
+  try {
+    for (const end = Date.now()+15000; ; await pause(200)) {
+      try { if ((await (await fetch(`http://127.0.0.1:${other}/json`)).json()).some(t => t.url === 'tracker://app/row.html')) break; } catch {}
+      assert.ok(Date.now() < end, 'no window came');
+    }
+    assert.equal(first.exitCode, 0, 'the first copy has ended');
+  } finally { try { execFileSync('pkill', ['-f', '--', '--remote-debugging-port='+other]); } catch {} }
+}
+
 const pictures = process.env.TRACKER_PICTURES;
 async function picture(name) {
   if (!pictures) return;
@@ -225,6 +238,8 @@ try {
   if (isWindows) execFileSync('taskkill', ['/PID', String(app.pid)], {stdio:'ignore'}); else app.kill();
   if (await Promise.race([ended.then(() => false), pause(5000).then(() => true)])) { failed++; console.log('FAIL it ends when asked to'); }
   else console.log('ok   it ends when asked to');
+  if (!isWindows) try { await startsUnderWayland(); console.log('ok   it starts itself again under Wayland'); }
+  catch (error) { failed++; console.log('FAIL it starts itself again under Wayland\n     '+error.message); }
 } catch (error) {
   failed++;
   console.log('FAIL '+error.message);

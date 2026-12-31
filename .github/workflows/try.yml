@@ -6,30 +6,13 @@ permissions:
 jobs:
   quick:
     runs-on: windows-2025
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - if: always()
         run: node --test --test-timeout=30000 Tests/EditorChecks.js
-      - if: always()
-        shell: pwsh
-        run: |
-          $kept = 'SYSTEMROOT','PATH','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP'
-          function Try-It($name, $more, $command, $stdin) {
-            $i = [Diagnostics.ProcessStartInfo]::new('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe')
-            foreach ($a in '-NoProfile','-Command',$command) { $i.ArgumentList.Add($a) }
-            $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true; $i.RedirectStandardInput = $stdin; $i.UseShellExecute = $false
-            if ($more -ne '*') { $i.Environment.Clear(); foreach ($k in $kept + $more) { if ($k -and (Test-Path "env:$k")) { $i.Environment[$k] = (Get-Item "env:$k").Value } } }
-            $w = [Diagnostics.Stopwatch]::StartNew(); $p = [Diagnostics.Process]::Start($i); if ($stdin) { $p.StandardInput.Close() }
-            $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-            $over = $p.WaitForExit(25000); if (-not $over) { $p.Kill($true) }
-            "$name | ended $over | $($w.ElapsedMilliseconds) ms | out: $($o.Result.Trim()) | err: $($e.Result.Trim())"
-          }
-          Try-It 'full env, hi' '*' '"hi"' $false
-          Try-It 'bare env, hi' @() '"hi"' $false
-          Try-It 'bare env, hi, stdin closed' @() '"hi"' $true
-          Try-It 'bare env, cim' @() "(Get-CimInstance Win32_Process -Filter 'ProcessId=$PID').CreationDate.Ticks" $false
-          Try-It 'full env, cim' '*' "(Get-CimInstance Win32_Process -Filter 'ProcessId=$PID').CreationDate.Ticks" $false
-          Try-It 'bare + PSModulePath' @('PSModulePath') '"hi"' $false
-          Try-It 'bare + drive, windir' @('SystemDrive','windir','ProgramData','ProgramFiles') '"hi"' $false
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with: { source: swift.org, swift-version: swift-6.4.4-release, swift-build: 6.4.4-RELEASE }
+      - run: swiftc -swift-version 5 Tests/try/probe.swift -o probe.exe
+      - run: ./probe.exe

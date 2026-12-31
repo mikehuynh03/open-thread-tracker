@@ -37,6 +37,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y xvfb xfwm4 xdotool dbus-x11 imagemagick
+          # As the installer does it, so the checks run with the sandbox.
+          sudo chown root:root build/open-thread-tracker/chrome-sandbox && sudo chmod 4755 build/open-thread-tracker/chrome-sandbox
           xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -c 'xfwm4 & sleep 3; node Tests/DesktopChecks.mjs'
       - if: runner.os == 'Windows'
         run: node Tests/DesktopChecks.mjs

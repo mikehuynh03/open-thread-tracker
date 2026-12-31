@@ -15,7 +15,8 @@ const systems = {
   win32:{app:'C:\\Programs\\Code.exe', other:'C:\\Programs\\Cursor.exe', shell:'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', args:'-Command'},
 };
 
-for (const [platform, {app, other, shell, args}] of Object.entries(systems)) test('only the right local window can show or resume a session: '+platform, async t => {
+// Windows would put a drive before the Mac's paths.
+for (const [platform, {app, other, shell, args}] of Object.entries(systems)) if (!isWindows || platform !== 'darwin') test('only the right local window can show or resume a session: '+platform, async t => {
   const folder = fs.mkdtempSync(path.resolve('.build/garden-'));
   t.after(() => fs.rmSync(folder, {recursive:true, force:true}));
   const created = [], shown = [];
