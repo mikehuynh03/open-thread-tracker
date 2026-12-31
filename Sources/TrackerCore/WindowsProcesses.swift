@@ -8,10 +8,12 @@ private func date(_ time: UInt64) -> Date { Date(timeIntervalSince1970: Double(I
 
 func date(_ time: FILETIME) -> Date { date(UInt64(time.dwHighDateTime) << 32 | UInt64(time.dwLowDateTime)) }
 
-/// Claude notes when it started as .NET does, in tenths of a microsecond since the year 1 on the clock here, or else in milliseconds since 1970.
+/// Claude notes when it started as Windows does, or as .NET does, in tenths of a microsecond since the year 1 on the clock here, or else in milliseconds since 1970.
 func startTime(ticks: String) -> Date? {
     guard let number = Int64(ticks) else { return nil }
     if ticks.count == 13 { return Date(timeIntervalSince1970: Double(number) / 1000) }
+    // For .NET this would be in the year 1585, and for Windows after 3185.
+    if ticks.count == 18, number < 500_000_000_000_000_000 { return date(UInt64(number)) }
     let clock = Date(timeIntervalSince1970: Double(number - 621_355_968_000_000_000) / 1e7)
     let guess = clock.addingTimeInterval(-Double(TimeZone.current.secondsFromGMT(for: clock)))
     // The clock can have been changed between the two.

@@ -76,17 +76,21 @@ function watch() {
   if (ignore === isIgnoring) return;
   isIgnoring = ignore;
   window.setIgnoreMouseEvents(ignore);
-  if (ignore && !tucked) call('leave');
+  if (tucked) return;
+  // A pointer that rests by now sends the page no move of its own.
+  if (ignore) call('leave'); else call('pointer', x-at.x, y-at.y);
 }
+
+const windowNumber = () => window.getNativeWindowHandle().readUInt32LE();
 
 function type(on) {
   isTyping = on;
   if (isLinux) return tell({type:'typing', on});
-  const hasKeyboard = window.isFocused();
-  window.setFocusable(on);
-  if (on) window.focus();
-  // Electron would give it to any window that happens to come next, even one that nobody sees.
-  else if (hasKeyboard) tell({type:'typing', on});
+  if (on) { window.setFocusable(true); window.focus(); }
+  // Electron would give it to any window that happens to come next, even one that nobody sees. A window that can't have the keyboard isn't told
+  // that it lost it, and its page would go on as if it had it. So that waits for `blur`.
+  else if (window.isFocused()) tell({type:'typing', on, window:windowNumber()});
+  else window.setFocusable(false);
 }
 
 function showMenu(name) {
@@ -161,7 +165,7 @@ function startHost() {
   const again = () => { if (!isOver && !ending) { isOver = true; setTimeout(startHost, 1000); } };
   host.on('error', again);
   host.on('exit', again);
-  if (isLinux) tell({type:'window', window:window.getNativeWindowHandle().readUInt32LE()});
+  if (isLinux) tell({type:'window', window:windowNumber()});
   cut();
 }
 
@@ -208,7 +212,10 @@ function open() {
   });
   window.on('focus', () => webContents.focus());
   // He clicked into another window, so the keyboard is no longer the row's.
-  window.on('blur', () => { if (isTyping) { isTyping = false; call('stopTyping'); } });
+  window.on('blur', () => {
+    if (isTyping) { isTyping = false; call('stopTyping'); }
+    if (isWindows) window.setFocusable(false);
+  });
   window.on('close', () => { ending = true; });
   if (isWindows) {
     window.setAlwaysOnTop(true, 'screen-saver');

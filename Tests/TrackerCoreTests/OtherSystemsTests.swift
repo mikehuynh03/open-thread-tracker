@@ -121,9 +121,9 @@ private let system = "C:/Windows/System32/"
         #expect(read.environment == ["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some=Terminal"])
         #expect(read.parents.prefix(2) == [pid, ProcessInfo.processInfo.processIdentifier])
         #expect(abs(read.startedAt.timeIntervalSinceNow) < 10)
-        // The time that Claude notes, though it asks Windows' slow WMI for it. On a fresh system that can take longer than any test should.
+        // One of the times that Claude notes. Without a cmdlet, as PowerShell can search all its modules for that, and on GitHub's Windows those are many.
         let asked = try runCommand(system + "WindowsPowerShell/v1.0/powershell.exe",
-                                   ["-NoProfile", "-Command", "(Get-Process -Id \(pid)).StartTime.Ticks"], timeout: 30)
+                                   ["-NoProfile", "-Command", "[Diagnostics.Process]::GetProcessById(\(pid)).StartTime.Ticks"], timeout: 30)
         let ticks = String(decoding: asked.output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         #expect(abs(try #require(startTime(ticks: ticks)).timeIntervalSince(read.startedAt)) < 0.001)
         process.terminate()
@@ -136,9 +136,14 @@ private let system = "C:/Windows/System32/"
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let command = resumeCommand("a", in: nativePath(folder))
         let ran = try runCommand(system + "WindowsPowerShell/v1.0/powershell.exe",
-                                 ["-NoProfile", "-Command", "function claude { [Console]::Out.Write((Split-Path -Leaf $PWD).Length.ToString() + ' ' + ($args -join ' ')) }; \(command)"], timeout: 30)
+                                 ["-NoProfile", "-Command", "$env:PSModulePath = \"$PSHOME\\Modules\"; function claude { [Console]::Out.Write((Split-Path -Leaf $PWD).Length.ToString() + ' ' + ($args -join ' ')) }; \(command)"], timeout: 30)
         #expect(String(decoding: ran.output, as: UTF8.self) == "\(folder.lastPathComponent.utf16.count) --resume a")
     }
+}
+
+/// What Claude Code 2.1.358 wrote, and it named 1798693198694 ms as its own start.
+@Test func aStartInWindowsOwnTimeIsRead() throws {
+    #expect(abs(try #require(startTime(ticks: "134431667984465372")).timeIntervalSince1970 - 1_798_693_198.4465) < 0.001)
 }
 
 @Test func onePathHasOneSpellingOnWindows() throws {
