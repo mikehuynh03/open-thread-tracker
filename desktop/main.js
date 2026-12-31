@@ -9,7 +9,8 @@ const editors = require('./editors'), lavish = require('./lavish'), login = requ
 // Under Wayland no window can choose its place or stay in front, so the row is one of X11 there too. Electron reads this before it reads this file.
 const x11 = '--ozone-platform=x11';
 if (isLinux && process.env.WAYLAND_DISPLAY && !process.argv.includes(x11)) {
-  app.relaunch({args:[x11, ...process.argv.slice(1)]});
+  // Not `app.relaunch`: its new copy may no longer use the sandbox's file that belongs to root, and ends at once.
+  spawn(process.execPath, [x11, ...process.argv.slice(1)], {detached:true, stdio:'inherit'}).unref();
   return app.exit();
 }
 app.setPath('userData', path.join(data, 'desktop'));

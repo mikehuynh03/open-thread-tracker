@@ -47,6 +47,9 @@ typedef struct {
     X(int, XSetInputFocus, (Display *, XID, int, unsigned long)) \
     X(XID, XGetSelectionOwner, (Display *, XID)) \
     X(int, XRaiseWindow, (Display *, XID)) \
+    X(XID, XCreateSimpleWindow, (Display *, XID, int, int, unsigned, unsigned, unsigned, unsigned long, unsigned long)) \
+    X(int, XMapWindow, (Display *, XID)) \
+    X(int, XUnmapWindow, (Display *, XID)) \
     X(int, XGetGeometry, (Display *, XID, XID *, int *, int *, unsigned *, unsigned *, unsigned *, unsigned *)) \
     X(int, XTranslateCoordinates, (Display *, XID, XID, int, int, int *, int *, XID *)) \
     X(int, XQueryPointer, (Display *, XID, XID *, XID *, int *, int *, int *, int *, unsigned *)) \
@@ -176,10 +179,15 @@ bool tracker_place(int32_t process, TrackerRect *place) {
     return place->width > 0;
 }
 
-bool tracker_prepare(uint32_t window) {
-    if (!begin()) return false;
+/// So the window manager leaves it alone.
+static void set_free(XID window) {
     XSetWindowAttributes attributes = {.override_redirect = 1};
     XChangeWindowAttributes(display, window, 1L << 9, &attributes);
+}
+
+bool tracker_prepare(uint32_t window) {
+    if (!begin()) return false;
+    set_free(window);
     end();
     return true;
 }
@@ -195,8 +203,9 @@ void tracker_hot(uint32_t window, const TrackerRect *rects, int32_t count) {
 }
 
 void tracker_keyboard(uint32_t window, bool on) {
-    static XID before;
+    static XID before, helper;
     static int back;
+    static bool fromWayland;
     if (!begin()) return;
     XID now;
     int revert;
@@ -204,11 +213,25 @@ void tracker_keyboard(uint32_t window, bool on) {
     if (on && now != window) {
         before = now;
         back = revert;
+        // X11 knows no window of a Wayland program, and none could get the keyboard back by name.
+        fromWayland = getenv("WAYLAND_DISPLAY") && !number(root, "_NET_ACTIVE_WINDOW");
+        if (fromWayland) {
+            if (!helper) {
+                helper = XCreateSimpleWindow(display, root, -10, -10, 1, 1, 0, 0, 0);
+                set_free(helper);
+            }
+            XMapWindow(display, helper);
+        }
         XRaiseWindow(display, window);
         XSetInputFocus(display, window, 2, 0);
     } else if (!on && now == window) {
         // Someone else has it already when he clicked there.
-        XSetInputFocus(display, before ? before : 1, back, 0);
+        XSetInputFocus(display, fromWayland ? helper : before ? before : 1, back, 0);
+    }
+    // When the window with the keyboard goes away, the desktop gives it to the one he used last.
+    if (!on && fromWayland) {
+        XUnmapWindow(display, helper);
+        fromWayland = false;
     }
     end();
 }

@@ -1,11 +1,11 @@
 import Foundation
 import Testing
-import TrackerCore
+@testable import TrackerCore
 
 private let day = 24.0 * 3600
 /// Minutes after a fixed start.
 private func at(_ minutes: Double) -> Date { Date(timeIntervalSinceReferenceDate: 800_000_000 + minutes * 60) }
-private let handoffs = "\(NSHomeDirectory())/.claude/handoffs"
+private let handoffs = "\(homeFolder)/.claude/handoffs"
 private let ask = ForYou.ask(question: "Plant it?", answers: ["Plant it", "Wait"])
 
 /// A session he wrote in once, at `start`, that answered a minute later.

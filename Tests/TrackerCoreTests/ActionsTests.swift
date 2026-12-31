@@ -266,7 +266,16 @@ private struct Garden {
 }
 
 private func write(_ id: String, pid: Int, status: String? = "idle", in sessions: URL) throws {
-    try Data(#"{"pid":\#(pid),"sessionId":"\#(id)",\#(status.map { #""status":"\#($0)","# } ?? "")"kind":"interactive","entrypoint":"cli"}"#.utf8).write(to: sessions.appending(path: "\(pid).json"), options: .atomic)
+    let words = Data(#"{"pid":\#(pid),"sessionId":"\#(id)",\#(status.map { #""status":"\#($0)","# } ?? "")"kind":"interactive","entrypoint":"cli"}"#.utf8)
+    let file = sessions.appending(path: "\(pid).json")
+    #if os(Windows)
+    // A virus scanner can hold the old one for a moment, and then it can't be replaced.
+    for _ in 0 ..< 100 {
+        if (try? words.write(to: file, options: .atomic)) != nil { return }
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    #endif
+    try words.write(to: file, options: .atomic)
 }
 
 /// After any of these the command may have worked. Orca can give the ones about the terminal after it has pressed Enter, too.

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import TrackerCore
+@testable import TrackerCore
 
 private struct One {
     var id: String
@@ -12,7 +12,7 @@ private struct One {
     var prompt = "Read \(handoff)"
     var wrote: [String] = []
 }
-private let handoff = "\(NSHomeDirectory())/.claude/handoffs/pond.md"
+private let handoff = "\(homeFolder)/.claude/handoffs/pond.md"
 
 /// The thread these make together, oldest first.
 private func thread(_ ones: [One], project: String = "claude") throws -> PageState.Thread {

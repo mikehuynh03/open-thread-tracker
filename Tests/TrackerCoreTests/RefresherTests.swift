@@ -180,18 +180,18 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
     let garden = try Garden()
     try garden.open(1, "a")
     try garden.write("a", (0, true, "Dig"), (5, false, "Dug"))
-    let row = ##"{"type":"assistant","timestamp":"2026-03-02T09:01:00.000Z","entrypoint":"cli","cwd":"/g","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"lx.sh /g/beds.html"}}]}}"## + "\n"
+    let row = ##"{"type":"assistant","timestamp":"2026-03-02T09:01:00.000Z","entrypoint":"cli","cwd":"/g","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"lx.sh /garden/beds.html"}}]}}"## + "\n"
     try (Data(contentsOf: garden.transcript("a")) + Data(row.utf8)).write(to: garden.transcript("a"))
     func lavish(_ status: String, _ second: Double) throws {
         let file = garden.folder.appending(path: "lavish/state.json")
-        try Data(#"{"sessions":{"1":{"file":"/g/beds.html","status":"\#(status)"}}}"#.utf8).write(to: file)
+        try Data(#"{"sessions":{"1":{"file":"/garden/beds.html","status":"\#(status)"}}}"#.utf8).write(to: file)
         try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(second)], ofItemAtPath: file.path)
     }
     #expect(await garden.pass()?.threads.first?.sessions.first?.page == nil)
     #expect(garden.refresher.page(of: "a") == nil)
     try lavish("open", 0)
     #expect(await garden.pass()?.threads.first?.sessions.first?.page == "beds")
-    #expect(garden.refresher.page(of: "a") == "/g/beds.html" && garden.refresher.page(of: "b") == nil)
+    #expect(garden.refresher.page(of: "a") == "/garden/beds.html" && garden.refresher.page(of: "b") == nil)
     try lavish("ended", 1)
     #expect(await garden.pass()?.threads.first?.sessions.first?.page == nil)
 }

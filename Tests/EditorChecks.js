@@ -110,20 +110,22 @@ test('the desktop app finds the window and hears what it has open', async t => {
   if (isWindows) {
     // One is left from a window that crashed, and one isn't ours to follow.
     fs.mkdirSync(folder, {recursive:true});
-    fs.writeFileSync(path.join(folder, '4000000000.pipe'), '\\\\.\\pipe\\open-thread-tracker-0');
+    fs.writeFileSync(path.join(folder, '2000000000.pipe'), '\\\\.\\pipe\\open-thread-tracker-0');
     fs.writeFileSync(path.join(folder, '1.pipe'), '\\\\elsewhere\\pipe\\open-thread-tracker-0');
   }
   Object.assign(process.env, {XDG_DATA_HOME:home, LOCALAPPDATA:home});
   const editors = require('../desktop/editors.js'), {app, other} = systems[platform];
   assert.equal((await editors.ask({show:[9], app}, true)).ok, false);
   extension.activate(context);
+  // Or a failure leaves it open, and the checks never end.
+  t.after(() => context.subscriptions[0].dispose());
   // It listens a moment before anyone may ask.
   let reply;
   for (let i = 0; i < 200 && !reply?.ok; i++) {
     reply = await editors.ask({show:[8, 9], app}, true);
     await new Promise(resolve => setTimeout(resolve, 10));
   }
-  if (isWindows) assert.ok(!fs.existsSync(path.join(folder, '4000000000.pipe')));
+  if (isWindows) assert.ok(!fs.existsSync(path.join(folder, '2000000000.pipe')));
   assert.deepEqual(reply, {ok:true, path:'/garden'});
   assert.deepEqual(said, ['shown']);
   assert.equal((await editors.ask({show:[9], app:other}, true)).ok, false);

@@ -224,7 +224,7 @@ private func thread(_ name: String, isOpen: Bool = true) -> T3Thread {
     try Data("{\"pid\":".utf8).write(to: file)
     Thread.detachNewThread {
         Thread.sleep(forTimeInterval: 0.01)
-        try? Data(#"{"pid":11,"sessionId":"session-11","kind":"interactive","entrypoint":"cli","procStart":"\#(written(0))"}"#.utf8).write(to: file, options: .atomic)
+        try? Data(#"{"pid":11,"sessionId":"session-11","kind":"interactive","entrypoint":"cli","procStart":"\#(written(0))"}"#.utf8).write(to: file)
     }
     let found = try liveSessions(orca: FixtureOrca(), claudeSessionsFolder: folder) { _ in
         ClaudeProcess(environment: ["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Orca"], tty: "ttys001", isForeground: true, startedAt: time(0), app: URL(filePath: "/Applications/Orca.app"))
