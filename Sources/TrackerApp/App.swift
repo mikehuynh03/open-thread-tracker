@@ -19,6 +19,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         == URL.homeDirectory.appending(path: "Applications/Open Thread Tracker.app").resolvingSymlinksInPath().path
 
     private let panel = RowPanel(pictures: (fixture?.deletingLastPathComponent() ?? data).appending(path: "pictures"))
+    private let spaces = SpaceJump()
     private let memory = Memory(Store(folder: data))
     private let settings = DispatchQueue(label: "open-thread-tracker.settings")
     // His own orca is never stopped for a check. A command that fails stands in for that.
@@ -31,8 +32,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var refresher = Refresher(orca: orca, claude: Self.claude, memory: memory, pictures: Self.data.appending(path: "pictures"),
                                            lavish: URL.homeDirectory.appending(path: ".lavish-axi"), t3: t3, icon: MacApps.icon, process: processes.process)
     private lazy var actions = Actions(orca: orca, hasOrca: { [hasOrca] in hasOrca.is.withLock { $0 } },
-                                       others: MacApps(editors: EditorWindows(folder: Self.data.appending(path: "editors"))), claude: Self.claude, t3: t3, memory: memory, process: processes.process,
-                                       thread: { [refresher] in refresher.thread(of: $0) }, transcripts: { [refresher] in refresher.transcripts(of: $0) }, raiseOrca: { [panel] in try await Self.raiseOrca(from: panel) },
+                                       others: MacApps(editors: EditorWindows(folder: Self.data.appending(path: "editors")), spaces: spaces), claude: Self.claude, t3: t3, memory: memory, process: processes.process,
+                                       thread: { [refresher] in refresher.thread(of: $0) }, transcripts: { [refresher] in refresher.transcripts(of: $0) }, raiseOrca: { [panel, spaces] in try await Self.raiseOrca(from: panel, over: spaces) },
                                        page: { [refresher] in refresher.page(of: $0) }, onHold: { [weak self] isHeld in
         // A queue keeps the order. Tasks don't promise to.
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.isActing = isHeld } }
@@ -166,13 +167,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private static func raiseOrca(from panel: RowPanel) async throws {
+    private static func raiseOrca(from panel: RowPanel, over spaces: SpaceJump) async throws {
         guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == orca })?.bundleURL else { throw OrcaError.unreadable }
-        await panel.showOrcaSpace()
-        try await NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
-        let isInSight = await panel.orcaComesInSight()
-        panel.followOrca()
-        guard isInSight else { throw ActionError.outOfSight }
+        defer { panel.followOrca() }
+        try await spaces.bring(app, isOrca: true) { try await NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) }
     }
 
     /// Not while a tab is on its way: Orca still names the one before it then, which he never saw.

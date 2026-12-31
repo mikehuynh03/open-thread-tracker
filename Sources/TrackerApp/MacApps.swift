@@ -4,6 +4,7 @@ import TrackerCore
 /// Reaches the sessions outside Orca. No app lets another one do more than this without the permission to control the whole Mac.
 struct MacApps: OtherApps {
     let editors: EditorWindows
+    let spaces: SpaceJump
 
     /// The icon of the app a session runs in, as a small PNG.
     static func icon(of place: OtherApp) -> Data? {
@@ -24,8 +25,9 @@ struct MacApps: OtherApps {
     func show(_ place: OtherApp, folder: String) async throws {
         // T3 Code can run without its app, and then the link belongs to whatever opens such links here.
         if let link = place.link, place.app == nil {
-            try await NSWorkspace.shared.open(link, configuration: NSWorkspace.OpenConfiguration())
-            return
+            return try await spaces.bring(NSWorkspace.shared.urlForApplication(toOpen: link)) {
+                try await NSWorkspace.shared.open(link, configuration: NSWorkspace.OpenConfiguration())
+            }
         }
         guard let app = place.app else { throw ActionError.unknownApp }
         if let link = place.link { return try await open(link, in: app) }
@@ -37,7 +39,7 @@ struct MacApps: OtherApps {
 
     func resume(_ sessionID: String, command: String, folder: String, in app: URL?) async throws -> Bool {
         if let app, let window = try await offMain({ Result { try editors.resume(sessionID, folder: folder, in: app) } }).get() {
-            do { try await raise(app, at: window.open) } catch { throw ActionError.notShown }
+            do { try await raise(app, at: window.open) } catch let error as ActionError { throw error } catch { throw ActionError.notShown }
             return true
         }
         let copied = await MainActor.run {
@@ -56,11 +58,11 @@ struct MacApps: OtherApps {
 
     private func raise(_ app: URL, at folder: String?) async throws {
         if let folder, folder.hasPrefix("/") { return try await open(URL(filePath: folder), in: app) }
-        try await NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+        try await spaces.bring(app) { try await NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration()) }
     }
 
     private func open(_ url: URL, in app: URL) async throws {
-        try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        try await spaces.bring(app) { try await NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
     }
 
     /// A window that hangs takes 2 seconds to give up on.

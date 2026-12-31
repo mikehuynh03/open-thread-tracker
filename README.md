@@ -69,7 +69,7 @@ The row shows T3 Code's active Claude threads for a week after the last turn. Se
 
 On Linux and Windows a click brings the terminal's window forward. If one terminal program has several windows, as GNOME Terminal does, that can be another of them. Programs under Wayland can't raise each other's windows, so there it only works for programs that still use X11. An editor with the extension selects the right terminal there too, but its window can stay behind. Claude Code inside WSL counts as another computer and doesn't show.
 
-If a click on a Terminal session on the Mac shows nothing, its window is on another Space. Turn on "When switching to an application, switch to a Space with open windows" in System Settings, under Desktop & Dock.
+On the Mac, if the app is on another Space, the tracker goes there first, and says so when it can't. If the app has windows on several Spaces, the tracker can't tell which one has your session. It then helps to turn on "When switching to an application, switch to a Space with open windows" in System Settings, under Desktop & Dock.
 
 Use **Find a session** to search closed threads or show the ones active in the last seven days. A T3 Code result opens by link even if its folder is gone. T3 Code starts Claude itself.
 

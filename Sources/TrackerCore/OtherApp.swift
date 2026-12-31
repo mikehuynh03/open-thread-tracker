@@ -29,6 +29,7 @@ public protocol OtherApps: Sendable {
     /// Shows the session's terminal, or as much of the way there as its app allows.
     func show(_ place: OtherApp, folder: String) async throws
     /// Starts a closed session again in the app it last ran in. False when he has to do it himself: `command` is on his clipboard then.
+    /// `outOfSight` and `jumpLost` mean that it was started where he can't see it.
     func resume(_ sessionID: String, command: String, folder: String, in app: URL?) async throws -> Bool
     func browse(_ address: String) async throws
 }

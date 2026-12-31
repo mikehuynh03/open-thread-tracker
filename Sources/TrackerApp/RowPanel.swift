@@ -14,7 +14,6 @@ final class RowPanel: NSPanel {
     var onUndo: (_ action: Int) -> Void = { _ in }
     private let page: Page
     private let deleteMenu = NSMenu()
-    private let orcaSpace = OrcaSpace()
     private var hot: [CGRect] = []
     private static let initialRoom = CGRect(x: 0, y: 0, width: 1, height: 1)
     private var room: CGRect? = initialRoom
@@ -114,26 +113,11 @@ final class RowPanel: NSPanel {
 
     var isOrcaInSight: Bool { currentOrcaWindow(mainHeight: NSScreen.screens.first?.frame.height ?? 0)?.isOnScreen ?? false }
 
-    /// Within 2 seconds.
-    func orcaComesInSight() async -> Bool {
-        for _ in 0..<40 {
-            if isOrcaInSight { return true }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return isOrcaInSight
-    }
-
-    func showOrcaSpace() async {
-        guard !isOrcaInSight else { return }
-        await orcaSpace.show(comesInSight: orcaComesInSight)
-    }
-
     func followOrca() {
         endLostPress()
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return }
         let orca = currentOrcaWindow(mainHeight: screens[0].frame.height)
-        orcaSpace.follow(orca)
         let screen = screens[screenIndex(orcaWindow: orca?.frame, screens: screens.map(\.frame))]
         let placement = Placement(
             screen: screen.frame,
@@ -285,7 +269,5 @@ private func currentOrcaWindow(mainHeight: CGFloat) -> OrcaWindow? {
             return OrcaWindow(frame: fromTopLeft(frame, mainHeight: mainHeight), isOnScreen: true)
         }
     }
-    // Only owners and bounds are read from this, so macOS doesn't ask for screen recording permission.
-    let windows = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-    return findOrcaWindow(in: windows, mainHeight: mainHeight)
+    return findOrcaWindow(in: listedWindows(), mainHeight: mainHeight)
 }

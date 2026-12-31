@@ -1,7 +1,9 @@
 import Foundation
 
 public enum ActionError: Error, Equatable {
-    case busy, moved, askChanged, promptNotEmpty, notReady, nothingToSend, notConfirmed, folderGone, noWorkspace, changed, unchecked, closedAlready, pageNotOpened, outOfSight, copied, copyFailed, unknownApp, notShown, cannotRaise, unreadable, orca(String)
+    case busy, moved, askChanged, promptNotEmpty, notReady, nothingToSend, notConfirmed, folderGone, noWorkspace, changed, unchecked, closedAlready, pageNotOpened, copied, copyFailed, unknownApp, notShown, cannotRaise, unreadable, orca(String)
+    /// The app is open where he can't see it. `jumpLost` when macOS no longer lets the tracker go there at all.
+    case outOfSight(String), jumpLost(String)
 
     /// What the row says about it.
     public var message: String {
@@ -19,7 +21,8 @@ public enum ActionError: Error, Equatable {
         case .unchecked: "Couldn't check it, so it stays."
         case .closedAlready: "Its tab had closed already."
         case .pageNotOpened: "The page didn't open."
-        case .outOfSight: "Orca is on another Space. Go there once, then try again."
+        case .outOfSight(let app): "Couldn't go to \(app). Switch to it yourself."
+        case .jumpLost(let app): "macOS blocks the jump to \(app). Switch to it yourself."
         case .copied: "Its command is copied. Paste it in a terminal."
         case .copyFailed: "Couldn't copy the command."
         case .unknownApp: "Can't tell which app it runs in."
@@ -27,6 +30,13 @@ public enum ActionError: Error, Equatable {
         case .cannotRaise: "This desktop won't let the tracker switch windows."
         case .unreadable: "Can't read Claude."
         case .orca: "Orca couldn't do that."
+        }
+    }
+
+    var isOutOfSight: Bool {
+        switch self {
+        case .outOfSight, .jumpLost: true
+        default: false
         }
     }
 }
@@ -217,11 +227,16 @@ public actor Actions {
         guard place.app != nil || place.link != nil else { throw ActionError.unknownApp }
         unconfirmed[tapped.facts.sessionID] = nil
         let folder = place.folder.flatMap { isAbsolute($0) ? $0 : nil } ?? tapped.facts.cwd
-        do { try await others.show(place, folder: folder) } catch ActionError.cannotRaise { throw ActionError.cannotRaise } catch { throw ActionError.notShown }
-        // Only Orca says which tab is on show. Here this is the one time it is known that he saw it.
-        try memory.change { $0.seenAt[tapped.facts.sessionID] = max(clock(), tapped.facts.lastMessageAt.addingTimeInterval(0.001)) }
-        guard withPage else { return }
-        guard let address = page.flatMap({ try? address($0) }), (try? await others.browse(address)) != nil else { throw ActionError.pageNotOpened }
+        // Kept for the end: his page can open all the same.
+        var hidden: ActionError?
+        do { try await others.show(place, folder: folder) } catch let error as ActionError where error.isOutOfSight { hidden = error } catch ActionError.cannotRaise { throw ActionError.cannotRaise } catch { throw ActionError.notShown }
+        if hidden == nil {
+            // Only Orca says which tab is on show. Here this is the one time it is known that he saw it.
+            try memory.change { $0.seenAt[tapped.facts.sessionID] = max(clock(), tapped.facts.lastMessageAt.addingTimeInterval(0.001)) }
+        }
+        let isPageOpen = if withPage, let address = page.flatMap({ try? address($0) }) { (try? await others.browse(address)) != nil } else { !withPage }
+        if let hidden { throw hidden }
+        guard isPageOpen else { throw ActionError.pageNotOpened }
     }
 
     private func resume(_ tapped: Session, in app: String?) async throws {
@@ -229,8 +244,12 @@ public actor Actions {
         try checkFolder(tapped.facts)
         let command = resumeCommand(id, in: tapped.facts.cwd)
         let started: Bool
+        // Kept for the end: it runs all the same.
+        var hidden: ActionError?
         do {
             started = try await others.resume(id, command: command, folder: tapped.facts.cwd, in: app.map { URL(filePath: $0, directoryHint: .isDirectory) })
+        } catch let error as ActionError where error.isOutOfSight {
+            (started, hidden) = (true, error)
         } catch ActionError.copyFailed {
             throw ActionError.copyFailed
         } catch {
@@ -241,6 +260,7 @@ public actor Actions {
         unconfirmed[id] = clock()
         guard try await wait(limits.run, for: tapped, until: { _ in true }) else { throw ActionError.notConfirmed }
         unconfirmed[id] = nil
+        if let hidden { throw hidden }
     }
 
     /// The session has to be on show: Orca opens a new page on a side that isn't active.

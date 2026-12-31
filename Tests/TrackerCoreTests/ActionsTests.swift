@@ -180,16 +180,22 @@ private final class FakeApps: OtherApps {
     /// Whether there is a window that can start a session again. It does this then.
     let onResume = Mutex<(@Sendable () -> Void)?>(nil)
     let works = Mutex(true)
+    /// What went wrong on the way to the app's window.
+    let hidden = Mutex<ActionError?>(nil)
 
     private func note(_ call: String) throws {
         calls.withLock { $0.append(call) }
         if !works.withLock({ $0 }) { throw CocoaError(.fileNoSuchFile) }
     }
-    func show(_ place: OtherApp, folder: String) async throws { try note("show \(place.name)\(place.link.map { " by \($0)" } ?? "") at \(folder)") }
+    func show(_ place: OtherApp, folder: String) async throws {
+        try note("show \(place.name)\(place.link.map { " by \($0)" } ?? "") at \(folder)")
+        if let error = hidden.withLock({ $0 }) { throw error }
+    }
     func resume(_ sessionID: String, command: String, folder: String, in app: URL?) async throws -> Bool {
         try note("resume \(sessionID) at \(folder) in \(app?.lastPathComponent ?? "any") | \(command)")
         guard let resumed = onResume.withLock({ $0 }) else { return false }
         resumed()
+        if let error = hidden.withLock({ $0 }) { throw error }
         return true
     }
     func browse(_ address: String) async throws { try note("browse \(address)") }
@@ -475,6 +481,35 @@ func aSlowPageCountsAsOpenOnceItsTabIsThere(isThere: Bool) async throws {
         #expect(garden.calls == [])
         #expect(garden.others.calls.withLock { $0 } == [])
     }
+}
+
+@Test(arguments: [ActionError.outOfSight("Zed"), .jumpLost("Zed")])
+func anAppThatStaysOutOfSightIsNamedAndNothingCountsAsSeen(error: ActionError) async throws {
+    let garden = try Garden(shownOpen: true, page: "/beds", place: OtherApp(app: URL(filePath: zed)))
+    try garden.run("a", pid: 9)
+    garden.others.hidden.withLock { $0 = error }
+    #expect(await garden.actions.open("a") == error)
+    #expect(await garden.actions.open("a", withPage: true) == error)
+    #expect(garden.others.calls.withLock { $0 }.last == "browse http://lavish/beds", "his page opens all the same")
+    #expect(try garden.memory.change().seenAt == [:])
+}
+
+@Test func aSessionStartedOutOfSightIsKnownToRun() async throws {
+    let garden = try Garden(saved: Saved(app: ["a": "/Applications/Cursor.app"]))
+    let sessions = garden.sessions
+    garden.others.onResume.withLock { $0 = { try? write("a", pid: 9, in: sessions) } }
+    garden.others.hidden.withLock { $0 = .outOfSight("Cursor") }
+    #expect(await garden.actions.open("a") == .outOfSight("Cursor"))
+    // Closed again, it can be started again at once. One in doubt couldn't for a minute.
+    try FileManager.default.removeItem(at: sessions.appending(path: "9.json"))
+    garden.others.hidden.withLock { $0 = nil }
+    #expect(await garden.actions.open("a") == nil)
+    #expect(garden.others.calls.withLock { $0 }.count == 2)
+}
+
+@Test func aLostJumpReadsDifferentlyFromOneThatFailedOnce() {
+    #expect(ActionError.outOfSight("Orca").message == "Couldn't go to Orca. Switch to it yourself.")
+    #expect(ActionError.jumpLost("Orca").message == "macOS blocks the jump to Orca. Switch to it yourself.")
 }
 
 @Test func anEditorOpensTheCurrentFolderEvenIfTheTranscriptStartedElsewhere() async throws {
