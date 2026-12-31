@@ -302,7 +302,9 @@ public final class ProcessReader: Sendable {
         }
         // The same number with the same start is the same process.
         if let old = known.withLock({ $0[pid] }), old.startedAt == now.startedAt {
-            return ClaudeProcess(environment: old.environment, tty: old.tty, isForeground: now.isForeground, startedAt: old.startedAt, app: old.app, parents: old.parents)
+            // One of those around it can have ended since, and its number belong to a program that came later.
+            let parents = old.parents.filter { (try? kernelInfo($0)).map { $0.startedAt <= now.startedAt } ?? false }
+            return ClaudeProcess(environment: old.environment, tty: old.tty, isForeground: now.isForeground, startedAt: old.startedAt, app: old.app, parents: parents)
         }
         let process = try ask(pid)
         known.withLock { known in

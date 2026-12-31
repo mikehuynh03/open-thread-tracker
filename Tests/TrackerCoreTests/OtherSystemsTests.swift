@@ -93,6 +93,14 @@ private func sleeper(_ variables: [String: String]) throws -> Process {
     process.waitUntilExit()
     #expect(try reader.process(pid) == nil)
 }
+
+@Test func aNumberThatWentToALaterProgramIsNoParent() throws {
+    let later = try sleeper([:]), own = getpid(), start = try #require(try kernelInfo(own)).startedAt
+    defer { kill(later.processIdentifier, SIGKILL) }
+    let reader = ProcessReader { _ in ClaudeProcess(environment: [:], tty: "", isForeground: true, startedAt: start, parents: [own, later.processIdentifier, getppid()]) }
+    _ = try reader.process(own)
+    #expect(try reader.process(own)?.parents == [own, getppid()])
+}
 #endif
 
 #if os(Windows)

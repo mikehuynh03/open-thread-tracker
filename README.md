@@ -52,7 +52,7 @@ node scripts/connect-editor.mjs code
 node scripts/connect-editor.mjs cursor
 ```
 
-To remove it, quit it from its menu and delete the folder above. On Linux also delete `open-thread-tracker.desktop` in `~/.local/share/applications` and `~/.config/autostart`, on Windows its shortcut in the Start menu. Its data is in `~/.local/share/open-thread-tracker` or `%LOCALAPPDATA%\open-thread-tracker`.
+To remove it, turn off Start at login in its menu, quit it there and delete the folder above. If you connected an editor, uninstall the Open Thread Tracker extension in it. On Linux also delete `open-thread-tracker.desktop` in `~/.local/share/applications` and `~/.config/autostart`, on Windows its shortcut in the Start menu. Its data is in `~/.local/share/open-thread-tracker` or `%LOCALAPPDATA%\open-thread-tracker`.
 
 ## What works where
 
@@ -67,7 +67,7 @@ To remove it, quit it from its menu and delete the folder above. On Linux also d
 
 The row shows T3 Code's active Claude threads for a week after the last turn. Settling or archiving a thread takes it off the row. A snoozed thread returns if the snooze ends within that week. Even if you use T3 Code in a browser, the computer needs an app that opens `t3code://` links.
 
-On Linux and Windows a click brings the terminal's window forward. Programs under Wayland can't raise each other's windows, so there it works for editors with the extension and for programs that still use X11. Claude Code inside WSL counts as another computer and doesn't show.
+On Linux and Windows a click brings the terminal's window forward. If one terminal program has several windows, as GNOME Terminal does, that can be another of them. Programs under Wayland can't raise each other's windows, so there it only works for programs that still use X11. An editor with the extension selects the right terminal there too, but its window can stay behind. Claude Code inside WSL counts as another computer and doesn't show.
 
 If a click on a Terminal session on the Mac shows nothing, its window is on another Space. Turn on "When switching to an application, switch to a Space with open windows" in System Settings, under Desktop & Dock.
 

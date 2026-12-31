@@ -99,9 +99,15 @@ child.unref();
 console.log('Installed and started '+program);
 
 function end() {
+  // Only what runs from there. A copy under test goes on, and so do the editors that the app has started.
   if (isWindows) {
-    try { execFileSync('taskkill', ['/F', '/T', '/IM', 'open-thread-tracker.exe'], {stdio:'ignore'}); } catch { return; }
-    return pause(1000);
+    const running = () => execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process open-thread-tracker, tracker-host -ErrorAction SilentlyContinue | Where-Object { "$($_.Path)".StartsWith($env:FOLDER, "OrdinalIgnoreCase") }).Id'],
+      {env:{...process.env, FOLDER:installed+path.sep}, encoding:'utf8'}).split(/\s+/).filter(Boolean);
+    for (const force of [[], ['/F']]) {
+      for (const pid of running()) try { execFileSync('taskkill', [...force, '/PID', pid], {stdio:'ignore'}); } catch {}
+      for (let i = 0; i < 6 && running().length; i++) pause(500);
+    }
+    return;
   }
   const running = () => fs.readdirSync('/proc').filter(name => {
     if (!/^\d+$/.test(name)) return false;

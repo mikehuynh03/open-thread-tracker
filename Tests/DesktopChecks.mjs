@@ -196,9 +196,15 @@ const checks = {
     await away();
   },
   async 'it goes on after its host has ended'() {
+    await pointer.to(...await place('.p[data-pj=garden]'));
+    await pointer.to(...await place('.fan .photo'));
     const name = isWindows ? 'tracker-host.exe' : 'tracker-host';
     if (isWindows) execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${app.pid} and Name='${name}'" | ForEach-Object { Stop-Process -Force -Id $_.ProcessId }`]);
     else execFileSync('pkill', ['-KILL', '-P', String(app.pid), '-x', name]);
+    // The next host comes a second later, so this click reaches none.
+    await page(`document.querySelector('.fan .hit').click()`);
+    await until('the note', `document.body.textContent.includes('Not sure it worked')`);
+    await away();
     fs.writeFileSync(fixture, JSON.stringify({...sample, threads:sample.threads.filter(t => t.project === 'pond')}));
     await until('news', `document.querySelectorAll('.icons .p').length === 1`, 15000);
   },

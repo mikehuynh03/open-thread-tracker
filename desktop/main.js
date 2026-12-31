@@ -29,6 +29,9 @@ let window, host, tray, menu, ending = false;
 let isLoaded = false, isClear = true, isPressed = false, isTyping = false, isGivingBack = false, isIgnoring;
 let state, tucked = false, held = false, place = null, orca, room = {}, hot = [], pulled;
 
+// What the host was asked to do and hasn't answered yet, with the sessions of a delete.
+const waiting = new Map();
+
 const tell = message => { if (host?.stdin.writable) host.stdin.write(JSON.stringify(message)+'\n'); };
 const run = code => { if (isLoaded && !ending) window.webContents.executeJavaScript(code).catch(() => {}); };
 const call = (name, ...values) => run(`tracker.${name}(${values.map(v => JSON.stringify(v ?? null)).join()})`);
@@ -114,7 +117,10 @@ function receive(message) {
       // Kept here too, or the next `draw` would send the one before it.
       place = message.corner ? {corner:message.corner, x:message.x, y:message.y} : null;
       return tell({type:'place', place});
-    case 'open': case 'answer': case 'delete': case 'undo': return tell(message);
+    case 'open': case 'answer': case 'delete':
+      waiting.set(message.action, message.ids);
+      return host ? tell(message) : lose();
+    case 'undo': return tell(message);
   }
 }
 
@@ -134,7 +140,19 @@ const chores = {
   lavish: async ({path}) => ({path:await lavish.address(path)}),
 };
 
-async function hear(message) {
+// The host ended with these, and nobody knows how far it came. The next one knows nothing of them.
+function lose() {
+  const unsure = 'Not sure it worked. Check the terminal.';
+  for (const [action, ids] of waiting) {
+    if (ids) call('deleteEnded', action, Object.fromEntries(ids.map(id => [id, unsure])));
+    else call('actionEnded', action, unsure);
+  }
+  waiting.clear();
+  held = false;
+  call('hold', held);
+}
+
+async function hear(message, from) {
   // The window may be gone by now.
   if (ending) return;
   switch (message.type) {
@@ -143,24 +161,25 @@ async function hear(message) {
     case 'tuck': tucked = message.on; showTucked(); return call('tuck', tucked);
     case 'place': place = message.place ?? null; return call('place', place);
     case 'orca': orca = message.rects[0]; return follow();
-    case 'actionEnded': return call('actionEnded', message.action, message.message);
-    case 'deleteEnded': return call('deleteEnded', message.action, message.notes);
+    case 'actionEnded': waiting.delete(message.action); return call('actionEnded', message.action, message.message);
+    case 'deleteEnded': waiting.delete(message.action); return call('deleteEnded', message.action, message.notes);
     case 'stopTyping': return isTyping && call('stopTyping');
     case 'prepared': isClear = message.on; cut(); return window.showInactive();
   }
   if (!Object.hasOwn(chores, message.type)) return;
   const answer = await Promise.resolve(message).then(chores[message.type]).catch(() => ({ok:false}));
-  tell({type:'answered', action:message.action, ...answer});
+  // Another one counts its questions from the start again.
+  if (from === host) tell({type:'answered', action:message.action, ...answer});
 }
 
 function startHost() {
   const log = fs.openSync(path.join(data, 'tracker.log'), 'a');
-  host = spawn(path.join(__dirname, 'bin', isWindows ? 'tracker-host.exe' : 'tracker-host'), {stdio:['pipe', 'pipe', log], windowsHide:true});
+  const own = host = spawn(path.join(__dirname, 'bin', isWindows ? 'tracker-host.exe' : 'tracker-host'), {stdio:['pipe', 'pipe', log], windowsHide:true});
   fs.closeSync(log);
   host.stdin.on('error', () => {});
-  readline.createInterface({input:host.stdout}).on('line', line => hear(JSON.parse(line)));
+  readline.createInterface({input:host.stdout}).on('line', line => hear(JSON.parse(line), own));
   let isOver = false;
-  const again = () => { if (!isOver && !ending) { isOver = true; setTimeout(startHost, 1000); } };
+  const again = () => { if (!isOver && !ending) { isOver = true; host = null; lose(); setTimeout(startHost, 1000); } };
   host.on('error', again);
   host.on('exit', again);
   if (isLinux) tell({type:'window', window:window.getNativeWindowHandle().readUInt32LE()});

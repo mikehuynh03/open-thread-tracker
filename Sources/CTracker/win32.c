@@ -74,12 +74,11 @@ static bool front(HWND window) {
 TrackerRaise tracker_raise(const int32_t *processes, int32_t count, const char *hint) {
     wchar_t wide[512] = L"";
     if (hint) MultiByteToWideChar(CP_UTF8, 0, hint, -1, wide, 512);
-    HWND window = NULL;
+    // One Windows Terminal has many windows, and only the console says which. Editors also have consoles, but none that belongs to a window.
+    HWND window = count ? console_of(processes[0]) : NULL;
     for (int32_t i = 0; i < count && !window; i++) {
         Search search = windows_of(processes[i], wide);
         window = search.hinted ? search.hinted : search.first;
-        // Editors also have consoles, but none that belongs to a window.
-        if (!window) window = console_of(processes[i]);
     }
     if (!window) return TrackerNoWindow;
     if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
