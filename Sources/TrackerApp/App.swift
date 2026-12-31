@@ -29,10 +29,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hasOrca = Running()
     private let processes = ProcessReader()
     private let t3 = T3Threads(home: T3Threads.home)
+    private lazy var agents = OtherAgents(t3: t3, codex: OtherAgents.codexHome, agents: builtInAgents)
+    private let routes = AnswerRoutes([ModRoute(folder: data.appending(path: "answers")), T3Route(home: T3Threads.home, key: data.appending(path: "t3-key"))])
     private lazy var refresher = Refresher(orca: orca, claude: Self.claude, memory: memory, pictures: Self.data.appending(path: "pictures"),
-                                           lavish: URL.homeDirectory.appending(path: ".lavish-axi"), t3: t3, icon: MacApps.icon, process: processes.process)
+                                           lavish: URL.homeDirectory.appending(path: ".lavish-axi"), t3: t3, routes: routes, agents: agents, icon: MacApps.icon, process: processes.process)
     private lazy var actions = Actions(orca: orca, hasOrca: { [hasOrca] in hasOrca.is.withLock { $0 } },
-                                       others: MacApps(editors: EditorWindows(folder: Self.data.appending(path: "editors")), spaces: spaces), claude: Self.claude, t3: t3, memory: memory, process: processes.process,
+                                       others: MacApps(editors: EditorWindows(folder: Self.data.appending(path: "editors")), spaces: spaces), routes: routes, claude: Self.claude, t3: t3, agents: agents, memory: memory, process: processes.process,
                                        thread: { [refresher] in refresher.thread(of: $0) }, transcripts: { [refresher] in refresher.transcripts(of: $0) }, raiseOrca: { [panel, spaces] in try await Self.raiseOrca(from: panel, over: spaces) },
                                        page: { [refresher] in refresher.page(of: $0) }, onHold: { [weak self] isHeld in
         // A queue keeps the order. Tasks don't promise to.
@@ -76,10 +78,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if Self.fixture == nil { settings.async { _ = try? memory.change { $0.place = place } } }
         }
         panel.onOpen = { [weak self] id, withPage, reopen, action in Task { await self?.run(action) { await $0.open(id, withPage: withPage, reopen: reopen) } } }
-        panel.onAnswer = { [weak self] id, ask, text, action in
+        panel.onAnswer = { [weak self] id, ask, target, text, action in
             Task {
                 await self?.run(action) { [refresher = self?.refresher] actions in
-                    let error = await actions.answer(id, askID: ask, text: text)
+                    let error = await actions.answer(id, askID: ask, target: target, text: text)
                     if error == nil { refresher?.answered(id, askID: ask) }
                     return error
                 }

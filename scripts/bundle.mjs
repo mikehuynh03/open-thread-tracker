@@ -97,6 +97,21 @@ if (isOver) {
 }
 child.unref();
 console.log('Installed and started '+program);
+if (process.stdin.isTTY) {
+  if (isLinux) run('bash', ['scripts/setup.sh']);
+  else {
+    const {createInterface} = await import('node:readline/promises');
+    const menu = createInterface({input:process.stdin, output:process.stdout});
+    try {
+      for (const editor of ['code','code-insiders','cursor','kiro','antigravity-ide','windsurf','codium']) {
+        const installed = process.env.PATH.split(path.delimiter).some(dir => fs.existsSync(path.join(dir, editor+'.cmd')));
+        if (!installed || !/^y(es)?$/i.test(await menu.question('Connect '+editor+' for terminal selection and resume? [y/N] '))) continue;
+        try { run(process.execPath, ['scripts/connect-editor.mjs', editor]); }
+        catch { console.error('Retry with node scripts/connect-editor.mjs '+editor); }
+      }
+    } finally { menu.close(); }
+  }
+}
 
 function end() {
   // Only what runs from there. A copy under test goes on, and so do the editors that the app has started.

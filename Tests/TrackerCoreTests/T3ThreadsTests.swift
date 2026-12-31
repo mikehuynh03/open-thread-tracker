@@ -41,8 +41,8 @@ struct T3Desk {
     func add(_ session: String, thread: String? = nil, driver: String = "claudeAgent", isActive: Bool = true, used: Date = noon, archived: Bool = false, deleted: Bool = false, _ more: String = "{}") throws {
         let thread = thread ?? "mcp:\(session)"
         try run("""
-            INSERT OR REPLACE INTO orchestration_v2_projection_threads VALUES ('\(thread)', '\(isActive ? "p-" + session : "p-other")', \(archived ? "'x'" : "NULL"), \(deleted ? "'x'" : "NULL"), '\(more)');
-            INSERT OR REPLACE INTO orchestration_v2_projection_provider_threads VALUES ('p-\(session)', '\(thread)', '\(driver)', '\(text(used))', '{"nativeThreadRef":{"nativeId":"\(session)"}}');
+            INSERT OR REPLACE INTO orchestration_v2_projection_threads (thread_id, active_provider_thread_id, archived_at, deleted_at, payload_json) VALUES ('\(thread)', '\(isActive ? "p-" + session : "p-other")', \(archived ? "'x'" : "NULL"), \(deleted ? "'x'" : "NULL"), '\(more)');
+            INSERT OR REPLACE INTO orchestration_v2_projection_provider_threads (provider_thread_id, thread_id, driver, updated_at, payload_json) VALUES ('p-\(session)', '\(thread)', '\(driver)', '\(text(used))', '{"nativeThreadRef":{"nativeId":"\(session)"}}');
             """)
     }
 }
@@ -227,4 +227,108 @@ private extension T3Thread {
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder) }
     #expect(threads.current() == nil, "that isn't the same as no T3")
     #expect(threads.all().count == 1)
+}
+
+// MARK: Codex
+
+extension T3Desk {
+    /// What only the other agents' threads need.
+    func addTables() throws {
+        try run("""
+            ALTER TABLE orchestration_v2_projection_threads ADD COLUMN project_id TEXT DEFAULT 'garden';
+            ALTER TABLE orchestration_v2_projection_threads ADD COLUMN title TEXT DEFAULT 'Water the ferns';
+            ALTER TABLE orchestration_v2_projection_threads ADD COLUMN created_at TEXT DEFAULT '\(text(noon.addingTimeInterval(-600)))';
+            ALTER TABLE orchestration_v2_projection_provider_threads ADD COLUMN provider_session_id TEXT;
+            CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);
+            CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT, role TEXT NOT NULL, streaming INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+            CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, ordinal INTEGER NOT NULL, status TEXT NOT NULL, requested_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+            CREATE TABLE orchestration_v2_projection_runtime_requests (runtime_request_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL);
+            INSERT INTO projection_projects VALUES ('garden', '/garden');
+            """)
+    }
+
+    /// `minute` counts from noon. A message by nobody is the agent's own.
+    func say(_ words: String, by author: String? = nil, in thread: String, run: Int, minute: Double, streaming: Bool = false) throws {
+        let at = text(noon.addingTimeInterval(minute * 60)), role = author == nil ? "assistant" : "user"
+        try self.run("""
+            INSERT INTO orchestration_v2_projection_messages VALUES ('m\(minute)-\(thread)', '\(thread)', 'r\(run)-\(thread)', '\(role)', \(streaming ? 1 : 0), '\(at)', '\(at)', '{"text":"\(words)","createdBy":"\(author ?? "agent")"}')
+            """)
+    }
+
+    func turn(_ number: Int, _ status: String, in thread: String, minute: Double) throws {
+        try run("""
+            INSERT OR REPLACE INTO orchestration_v2_projection_runs VALUES ('r\(number)-\(thread)', '\(thread)', \(number), '\(status)', '\(text(noon))', '{"startedAt":"\(text(noon.addingTimeInterval(minute * 60)))"}')
+            """)
+    }
+}
+
+private let question = "Two beds are dry.\\nFor you: Water both? (Yes / No)"
+
+@Test func aCodexThreadHasEverythingACardNeeds() throws {
+    let desk = try T3Desk()
+    try desk.addTables()
+    try desk.add("native-1", thread: "mcp:ferns", driver: "codex", #"{"lastVisitedAt":"\#(text(noon))"}"#)
+    try desk.turn(1, "completed", in: "mcp:ferns", minute: 1)
+    try desk.say("Look at the ferns", by: "user", in: "mcp:ferns", run: 1, minute: 1)
+    try desk.say(question, in: "mcp:ferns", run: 1, minute: 2)
+    try desk.add("claude-1")
+
+    let threads = T3Threads(home: desk.home), found = threads.others(now: noon)
+    let (facts, live) = try #require(found.sessions.first)
+    #expect(found.sessions.count == 1)
+    #expect(found.nativeIDs == ["native-1"])
+    #expect(facts.sessionID == "codex:t3:mcp:ferns")
+    #expect(facts.agent == Agent(id: "codex", name: "Codex"))
+    #expect(facts.isInT3)
+    #expect(facts.title == "Water the ferns")
+    #expect(facts.cwd == "/garden")
+    #expect(facts.firstPrompt == "Look at the ferns")
+    #expect(facts.startedAt == noon.addingTimeInterval(-600))
+    #expect(facts.lastHumanAt == noon.addingTimeInterval(60))
+    #expect(facts.lastMessageAt == noon.addingTimeInterval(120))
+    #expect(facts.lastReply == Reply(id: "m2.0-mcp:ferns", at: noon.addingTimeInterval(120), forYou: .ask(question: "Water both?", answers: ["Yes", "No"])))
+    #expect(facts.turnStartedAt == nil)
+    #expect(live.sessionID == facts.sessionID && live.status == .idle && live.codexNativeID == "native-1")
+    #expect(live.otherApp?.link?.absoluteString == "t3code://threads/env-1/mcp%3Aferns")
+    #expect(threads.all(now: noon).keys.sorted() == ["claude-1"])
+}
+
+@Test func theFolderIsTheWorktreeThenTheProcessThenTheProject() throws {
+    let desk = try T3Desk()
+    try desk.addTables()
+    try desk.run(#"INSERT INTO orchestration_v2_projection_provider_sessions VALUES ('s', '{"cwd":"/shed"}')"#)
+    try desk.add("a", thread: "1", driver: "codex", #"{"worktreePath":"/pond"}"#)
+    try desk.add("b", thread: "2", driver: "codex")
+    try desk.run("UPDATE orchestration_v2_projection_provider_threads SET provider_session_id = 's'")
+    try desk.add("c", thread: "3", driver: "codex")
+    let found = T3Threads(home: desk.home).others(now: noon).sessions.map(\.facts).sorted { $0.sessionID < $1.sessionID }
+    #expect(found.map(\.cwd) == ["/pond", "/shed", "/garden"])
+}
+
+@Test func aRunningThreadKnowsSinceWhenAndAsksNothingYet() throws {
+    let desk = try T3Desk()
+    try desk.addTables()
+    try desk.add("a", thread: "ferns", driver: "codex")
+    try desk.turn(1, "completed", in: "ferns", minute: 1)
+    try desk.turn(2, "running", in: "ferns", minute: 3)
+    try desk.say(question, in: "ferns", run: 2, minute: 4)
+    try desk.say("half a", in: "ferns", run: 2, minute: 5, streaming: true)
+    let (facts, live) = try #require(T3Threads(home: desk.home).others(now: noon).sessions.first)
+    #expect(live.status == .busy)
+    #expect(facts.turnStartedAt == noon.addingTimeInterval(180))
+    #expect(facts.lastReply == Reply(id: "m4.0-ferns", at: noon.addingTimeInterval(240), forYou: nil))
+}
+
+@Test func anOpenRequestWaitsForHimAndAnAnsweredOneDoesNot() throws {
+    let desk = try T3Desk()
+    try desk.addTables()
+    try desk.add("a", thread: "ferns", driver: "codex")
+    try desk.turn(1, "waiting", in: "ferns", minute: 1)
+    try desk.run("INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('q', 'ferns', 'command', 'pending', '\(text(noon))')")
+    let threads = T3Threads(home: desk.home)
+    #expect(threads.others(now: noon).sessions.first?.live.status == .waiting)
+    #expect(threads.others(now: noon).sessions.first?.live.waitingFor == "command")
+    try desk.run("UPDATE orchestration_v2_projection_runtime_requests SET status = 'resolved, and a little longer'")
+    #expect(threads.others(now: noon).sessions.first?.live.status == .busy)
 }

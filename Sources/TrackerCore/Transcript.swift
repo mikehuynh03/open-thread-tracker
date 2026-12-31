@@ -7,11 +7,14 @@ public struct Reply: Equatable, Sendable {
     public let id: String
     public let at: Date
     public let forYou: ForYou?
+    /// Claude's own id of the message, `msg_…`. T3 Code keeps that one, and not `id`.
+    public let messageID: String?
 
-    public init(id: String, at: Date, forYou: ForYou?) {
+    public init(id: String, at: Date, forYou: ForYou?, messageID: String? = nil) {
         self.id = id
         self.at = at
         self.forYou = forYou
+        self.messageID = messageID
     }
 }
 
@@ -53,6 +56,8 @@ public struct Facts: Equatable, Sendable {
     var hasOwnTitle = false
     /// T3 Code can reopen it by link, even when its Claude has stopped.
     public internal(set) var isInT3 = false
+    /// Nil for Claude.
+    public internal(set) var agent: Agent? = nil
 
     public init(sessionID: String, cwd: String, firstPrompt: String, startedAt: Date, lastMessageAt: Date, lastHumanAt: Date? = nil,
                 lastHumanText: String? = nil, lastReply: Reply? = nil, pictures: [PictureRef] = [], handoffsWritten: [String] = [], title: String? = nil,
@@ -88,7 +93,14 @@ public struct Clear: Equatable, Sendable {
 /// Claude creates sessions and projects only when it needs them.
 func claudeFiles(in folder: URL) throws -> [URL] {
     do { return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) }
-    catch CocoaError.fileReadNoSuchFile where FileManager.default.fileExists(atPath: folder.deletingLastPathComponent().path) { return [] }
+    catch CocoaError.fileReadNoSuchFile {
+        let root = folder.deletingLastPathComponent()
+        // A machine running only Codex may never have had a Claude home.
+        guard FileManager.default.fileExists(atPath: root.path) || (root.lastPathComponent == ".claude" && isMissing(root)) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        return []
+    }
 }
 
 /// The transcripts right inside one project's folder, by session id.
@@ -131,28 +143,8 @@ public func readFacts(_ file: URL, after previous: Facts?, from offset: UInt64) 
         // Every offset handed out comes right after a newline. Past the end this reads nothing.
         if try handle.read(upToCount: 1) != Data([0x0A]) { (previous, offset) = (nil, 0) }
     }
-    try handle.seek(toOffset: offset)
-
     var digest = Digest(file: file, facts: previous)
-    var lineStart = offset
-    var unfinished = Data()
-    while try autoreleasepool(invoking: {
-        guard let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
-        chunk.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-            var rest = bytes
-            // memchr, because a byte loop over gigabytes took most of the first read.
-            while let start = rest.baseAddress, let newline = memchr(start, 0x0A, rest.count) {
-                let length = UnsafeRawPointer(newline) - start
-                unfinished.append(start.assumingMemoryBound(to: UInt8.self), count: length)
-                digest.add(unfinished, at: lineStart)
-                lineStart += UInt64(unfinished.count) + 1
-                unfinished.removeAll(keepingCapacity: true)
-                rest = UnsafeRawBufferPointer(rebasing: rest[(length + 1)...])
-            }
-            unfinished.append(contentsOf: rest)
-        }
-        return true
-    }) {}
+    let lineStart = try forEachLine(of: handle, from: offset) { digest.add($0, at: $1) }
 
     if digest.hasHuman {
         digest.facts?.title = digest.title
@@ -163,12 +155,37 @@ public func readFacts(_ file: URL, after previous: Facts?, from offset: UInt64) 
     return (nil, digest.firstLine ?? lineStart, digest.clear)
 }
 
-private func has(_ words: [UInt8], in line: UnsafeRawBufferPointer) -> Bool {
+func forEachLine(of handle: FileHandle, from offset: UInt64, _ body: (Data, UInt64) -> Void) throws -> UInt64 {
+    try handle.seek(toOffset: offset)
+    var lineStart = offset
+    var unfinished = Data()
+    while try autoreleasepool(invoking: {
+        guard let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty else { return false }
+        chunk.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            var rest = bytes
+            // memchr, because a byte loop over gigabytes took most of the first read.
+            while let start = rest.baseAddress, let newline = memchr(start, 0x0A, rest.count) {
+                let length = UnsafeRawPointer(newline) - start
+                unfinished.append(start.assumingMemoryBound(to: UInt8.self), count: length)
+                body(unfinished, lineStart)
+                lineStart += UInt64(unfinished.count) + 1
+                unfinished.removeAll(keepingCapacity: true)
+                rest = UnsafeRawBufferPointer(rebasing: rest[(length + 1)...])
+            }
+            unfinished.append(contentsOf: rest)
+        }
+        return true
+    }) {}
+
+    return lineStart
+}
+
+func has(_ words: [UInt8], in line: UnsafeRawBufferPointer) -> Bool {
     #if os(Windows)
     guard var start = line.baseAddress else { return false }
     // Without memmem. `:` is rarer than a quote, and stands at the same place in all of them.
-    let end = start + line.count, colon = words.firstIndex(of: 0x3A)!
-    while let found = memchr(start, 0x3A, end - start) {
+    let end = start + line.count, colon = words.firstIndex(of: 0x3A) ?? 0
+    while let found = memchr(start, Int32(words[colon]), end - start) {
         let at = UnsafeRawPointer(found)
         if at - line.baseAddress! >= colon, end - at >= words.count - colon, memcmp(at - colon, words, words.count) == 0 { return true }
         start = at + 1
@@ -249,7 +266,7 @@ private struct Digest {
 
         if line.type == "assistant" {
             if let text = content.blocks.last(where: { $0.type == "text" && !$0.text.isBlank })?.text {
-                facts.lastReply = Reply(id: line.uuid ?? "", at: at, forYou: parseForYou(text))
+                facts.lastReply = Reply(id: line.uuid ?? "", at: at, forYou: parseForYou(text), messageID: line.message?.id)
             }
             for path in content.blocks.flatMap(handoffs) where !facts.handoffsWritten.contains(path) {
                 facts.handoffsWritten.append(path)
@@ -418,10 +435,24 @@ private struct Origins: Decodable {
     let sessions: [Session]
 }
 
-private struct Origin: Decodable { let kind: String? }
+private struct Origin: Decodable {
+    let kind: String?
+
+    init(kind: String) { self.kind = kind }
+
+    /// Our plugin hands over what he answered on a card, so that is his own message. Any other plugin's prompt is not.
+    init(from decoder: any Decoder) throws {
+        enum Key: String, CodingKey { case kind, name, asUser }
+        let values = try decoder.container(keyedBy: Key.self)
+        let kind = try values.decodeIfPresent(String.self, forKey: .kind)
+        // Other senders may give these another shape. That must not lose the whole line.
+        let isHis = kind == "plugin" && (try? values.decode(String.self, forKey: .name)) == "open-thread-tracker" && (try? values.decode(Bool.self, forKey: .asUser)) == true
+        self.kind = isHis ? "human" : kind
+    }
+}
 
 private struct Message: Decodable {
-    let model: String?
+    let id, model: String?
     let content: Content?
 }
 

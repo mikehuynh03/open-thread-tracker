@@ -63,7 +63,7 @@ private func only(_ facts: Facts, _ live: Live? = nil, saved: Saved = Saved()) t
     let expected = """
     {"here":"allotment","projects":[{"name":"allotment","colour":"#123","ink":"#def","tile":"#456","letter":"A","icon":"tracker://p/f.svg"}],
      "threads":[{"key":"herb-bed","project":"allotment","title":"Herb bed","state":"needsYou","sessions":[
-     {"id":"a","state":"needsYou","open":true,"canUsePane":true,"canReopen":true,"atMenu":false,"working":false,"reply":"a-reply","since":1773129600,"picture":"tracker://p/ab12.jpg","title":"Herb bed","line":"Bed is dug","day":"today","page":"beds",
+     {"id":"a","agent":"Claude","state":"needsYou","open":true,"canUsePane":true,"canReopen":true,"atMenu":false,"working":false,"reply":"a-reply","since":1773129600,"picture":"tracker://p/ab12.jpg","title":"Herb bed","line":"Bed is dug","day":"today","page":"beds",
       "ask":{"question":"Plant <b>it</b>?","answers":["Plant it","Wait"]}}]}]}
     """
     let made = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? NSDictionary

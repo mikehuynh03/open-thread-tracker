@@ -882,15 +882,22 @@
   await until(() => last('answer'),5000);
   const sentA=last('answer'), took=performance.now()-clicked;
   check('undo interval',took>4950 && took<5900);
-  check('fixed target once',count('answer')===1 && sentA.id==='a' && sentA.ask==='a1' && sentA.text==='Add it' && !$('.undo,.time') && notes()==='Sending: Add it');
+  check('fixed target once',count('answer')===1 && sentA.id==='a' && sentA.ask==='a1' && sentA.target===null && sentA.text==='Add it' && !$('.undo,.time') && notes()==='Sending: Add it');
   end('answer');
   check('sent',notes()==='Sent: Add it' && !$('.undo'));
   await wait(1600);
   check('sent fades',!$('.note') && last('hot').rects.length===1 && last('room').width===56+14+44);
   tracker.tuck(false); await turned();
 
-  show([asking('oak')]); await openCard();
+  const routed = answerTo => asking('oak', ['Add it','Wait'], {app:'T3 Code',agent:'Codex',canUsePane:false,answerTo});
+  show([routed('old')]); await openCard();
+  check('Codex in T3 has a direct reply target',text('.in')==='Codex in T3 Code' && text('.ans button')==='Add it');
+  $('.ans button').click();
+  show([routed('fresh')]);
+  check('a changed target withdraws the pending answer',!$('.undo') && text('.ans button')==='Add it');
+  await wait(540);
   $('.ans button').click(); await until(() => last('answer').id==='oak',6000);
+  check('only the new target goes back to Swift',last('answer').target==='fresh');
   check('no Undo once it is on its way',last('answer').id==='oak' && text('.said span')==='Add it' && isShown($('.said')) && !$('.undo,.time,.note'));
   end('answer');
   check('sent, in the same place',text('.said span')==='Sent: Add it' && !$('.note'));

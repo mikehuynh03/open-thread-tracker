@@ -45,7 +45,7 @@ private func facts(_ lines: String...) throws -> Facts? {
     #expect(facts.firstPrompt.hasPrefix("You are session herb-bed-2 build."))
     #expect(facts.startedAt == date("09:00:00.000"))
     #expect(facts.title == "herb bed")
-    #expect(facts.lastReply == Reply(id: "a05", at: date("09:04:00.000"), forYou: .ask(question: "Plant the basil?", answers: ["Plant it", "Wait"])))
+    #expect(facts.lastReply == Reply(id: "a05", at: date("09:04:00.000"), forYou: .ask(question: "Plant the basil?", answers: ["Plant it", "Wait"]), messageID: "msg_a05"))
     #expect(facts.lastHumanAt == date("09:03:00.000"))
     #expect(facts.lastHumanText == "Like this café bed")
     #expect(facts.handoffsWritten == ["/Users/sample/.claude/handoffs/herb-bed/herb-bed-3.md"])
@@ -433,4 +433,28 @@ private func title(_ type: String, _ key: String, _ text: String) -> String { "{
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: old.path)
     let found = try transcriptFiles(in: project.deletingLastPathComponent(), changedSince: Date.now.addingTimeInterval(-60))
     #expect(found.files.map(\.lastPathComponent) == [file.lastPathComponent])
+}
+
+/// A row as Claude Code 2.1.358 writes it for a prompt from a plugin.
+private func plugin(_ time: String, _ text: String, _ origin: [String: Any]) -> String {
+    line("user", time, text, ["origin": ["kind": "plugin"].merging(origin) { $1 }, "promptSource": "system", "turnOrigin": "system"])
+}
+
+@Test func anAnswerFromTheCardIsHisMessage() throws {
+    let read = try #require(try facts(human("09:00:00.000", "Start"), says("09:01:00.000", "For you: Plant it? (Yes / No)"),
+                                      plugin("09:02:00.000", "Yes", ["name": "open-thread-tracker", "asUser": true])))
+    #expect(read.lastHumanText == "Yes")
+    #expect(read.lastHumanAt == date("09:02:00.000") && read.lastTypedAt == date("09:02:00.000") && read.turnStartedAt == date("09:02:00.000"))
+    #expect(read.openReply == nil)
+}
+
+@Test(arguments: [#"{"name":"open-thread-tracker"}"#, #"{"name":"open-thread-tracker","asUser":false}"#, #"{"name":"other","asUser":true}"#, #"{"asUser":true}"#,
+                  #"{"kind":"peer","name":"open-thread-tracker","asUser":true}"#, #"{"name":["open-thread-tracker"],"asUser":"yes"}"#])
+func anyOtherPluginsPromptIsNotHis(origin: String) throws {
+    let origin = try #require(try JSONSerialization.jsonObject(with: Data(origin.utf8)) as? [String: Any])
+    let read = try #require(try facts(human("09:00:00.000", "Start"), says("09:01:00.000", "For you: Plant it? (Yes / No)"), plugin("09:02:00.000", "Yes", origin)))
+    #expect(read.lastHumanText == "Start" && read.lastTypedAt == date("09:00:00.000"))
+    #expect(read.openReply != nil)
+    // The line itself still counts.
+    #expect(read.lastMessageAt == date("09:02:00.000"))
 }

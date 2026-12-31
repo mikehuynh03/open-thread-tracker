@@ -31,7 +31,7 @@ public func smallPicture(for facts: Facts, in folder: URL) throws -> URL? {
     return nil
 }
 
-/// Reads the one transcript line `ref` points at. Nil when there is no such picture in it.
+/// Reads the one line `ref` points at, in Claude's or in Codex's file. Nil when there is no such picture in it.
 private func pictureData(_ ref: PictureRef) throws -> Data? {
     let handle = try FileHandle(forReadingFrom: ref.file)
     defer { try? handle.close() }
@@ -46,6 +46,14 @@ private func pictureData(_ ref: PictureRef) throws -> Data? {
     typealias Object = [String: Any]
     func isPicture(_ block: Object) -> Bool { block["type"] as? String == "image" && (block["source"] as? Object)?["type"] as? String == "base64" }
     guard let row = try? JSONSerialization.jsonObject(with: line) as? Object else { return nil }
+    if row["type"] as? String == "response_item" {
+        // Codex keeps a picture as a `data:` address, in a message or in what a tool gave back.
+        let payload = row["payload"] as? Object
+        let addresses = [payload?["content"], payload?["output"]].flatMap { $0 as? [Object] ?? [] }
+            .filter { $0["type"] as? String == "input_image" }.compactMap { $0["image_url"] as? String }.filter { $0.hasPrefix("data:") }
+        guard addresses.indices.contains(ref.index), let start = addresses[ref.index].range(of: ";base64,") else { return nil }
+        return Data(base64Encoded: String(addresses[ref.index][start.upperBound...]))
+    }
     let content = row["type"] as? String == "attachment" ? (row["attachment"] as? Object)?["prompt"] : (row["message"] as? Object)?["content"]
     let pictures = (content as? [Object] ?? []).flatMap { block in
         isPicture(block) ? [block] : block["type"] as? String == "tool_result" ? (block["content"] as? [Object] ?? []).filter(isPicture) : []

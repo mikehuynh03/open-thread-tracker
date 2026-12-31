@@ -1,0 +1,6 @@
+{
+  "name": "open-thread-tracker",
+  "description": "Local Claude Code replies for Open Thread Tracker.",
+  "owner": { "name": "Open Thread Tracker" },
+  "plugins": [{ "name": "open-thread-tracker", "source": "./" }]
+}

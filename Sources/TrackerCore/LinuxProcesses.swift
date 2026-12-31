@@ -46,16 +46,26 @@ func kernelInfo(_ pid: Int32) throws -> (startedAt: Date, isForeground: Bool)? {
 
 /// Nil when the process is gone or its number now belongs to another program.
 public func claudeProcess(pid: Int32) throws -> ClaudeProcess? {
+    try terminalProcess(pid, named: "claude")
+}
+
+private func terminalProcess(_ pid: Int32, named name: String) throws -> ClaudeProcess? {
     guard let fields = try fields(of: pid), let now = try kernelInfo(pid), let command = try contents(of: "/proc/\(pid)/cmdline") else { return nil }
-    guard words(command).first?.split(separator: "/").last == "claude" else { return nil }
+    guard words(command).first?.split(separator: "/").last.map(String.init) == name else { return nil }
     guard let variables = try contents(of: "/proc/\(pid)/environ") else { return nil }
     let pairs = words(variables).compactMap { text in
         text.firstIndex(of: "=").map { (String(text[..<$0]), String(text[text.index(after: $0)...])) }
-    }.filter { keptVariables.contains($0.0) }
+    }.filter { keptVariables.contains($0.0) || name == "codex" && $0.0 == "CODEX_HOME" }
     let around = parents(of: pid)
     // The number can have changed hands in between.
     guard try kernelInfo(pid)?.startedAt == now.startedAt else { return nil }
-    return ClaudeProcess(environment: Dictionary(pairs) { first, _ in first }, tty: String(fields[4]), isForeground: now.isForeground, startedAt: now.startedAt,
+    // Claude compares raw ticks. Codex timestamps and rollouts use wall time.
+    var start = now.startedAt
+    if name == "codex" {
+        guard let boot = bootTime, ticksPerSecond > 0 else { throw LiveSessionsError.unreadable }
+        start = boot.addingTimeInterval(start.timeIntervalSince1970 / ticksPerSecond)
+    }
+    return ClaudeProcess(environment: Dictionary(pairs) { first, _ in first }, tty: String(fields[4]), isForeground: now.isForeground, startedAt: start,
                          app: appAround(around.map(\.program)), parents: [pid] + around.map(\.pid))
 }
 
@@ -88,5 +98,57 @@ public func orcaProgram() -> (pid: Int32, program: String)? {
         let program = program(of: pid)
         return program.hasSuffix("/orca-ide") ? (pid, program) : nil
     }.first
+}
+
+private let ticksPerSecond = Double(sysconf(Int32(_SC_CLK_TCK)))
+private let bootTime: Date? = {
+    guard let stats = try? contents(of: "/proc/stat"),
+          let line = String(decoding: stats, as: UTF8.self).split(separator: "\n").first(where: { $0.hasPrefix("btime ") }),
+          let seconds = Double(line.dropFirst(6)) else { return nil }
+    return Date(timeIntervalSince1970: seconds)
+}()
+
+struct AgentProcesses: Sendable {
+    let agents: [KnownAgent]
+    init(_ agents: [KnownAgent]) { self.agents = agents }
+
+    func all() throws -> OtherAgents.Processes {
+        var result: OtherAgents.Processes = ([], [], [])
+        for pid in try FileManager.default.contentsOfDirectory(atPath: "/proc").compactMap({ Int32($0) }) {
+            let executable = program(of: pid)
+            guard programName(executable) == "codex", let args = try contents(of: "/proc/\(pid)/cmdline"),
+                  let (agent, _, rest) = findAgent(path: executable, arguments: words(args), among: agents) else { continue }
+            if rest.contains("app-server") { result.daemons.append(pid); continue }
+            guard !rest.contains(where: agent.headless.contains), let process = try terminalProcess(pid, named: "codex"),
+                  process.isForeground, process.tty != "0" else { result.others.append(pid); continue }
+            let folder = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(pid)/cwd")
+            result.terminals.append(AgentProcess(pid: pid, agent: TrackerCore.agent(agent.id), arguments: words(args), folder: folder, process: process))
+        }
+        return result
+    }
+}
+
+func locksIfThere(_ pid: Int32, _ home: URL) throws -> Set<String>? {
+    let directory = "/proc/\(pid)/fd", files = FileManager.default
+    let locks = home.appending(path: "thread-writer-locks").resolvingSymlinksInPath().path + "/"
+    guard let names = try? files.contentsOfDirectory(atPath: directory) else {
+        if isMissing(URL(filePath: directory)) { return nil }
+        throw LiveSessionsError.unreadable
+    }
+    var ids = Set<String>()
+    for name in names {
+        let file = directory + "/" + name
+        let path: String
+        do { path = try files.destinationOfSymbolicLink(atPath: file) }
+        catch {
+            var info = stat()
+            if lstat(file, &info) != 0 && errno == ENOENT { continue }
+            throw error
+        }
+        guard path.hasPrefix(locks), path.hasSuffix(".lock") else { continue }
+        let id = String(path.dropFirst(locks.count).dropLast(5))
+        if UUID(uuidString: id) != nil { ids.insert(id) }
+    }
+    return ids
 }
 #endif

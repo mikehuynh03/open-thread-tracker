@@ -24,6 +24,8 @@ public actor Refresher {
     private let lavish: URL
     private var lavishPages: LavishPages
     private let t3: T3Threads
+    private let agents: (any AgentSessions)?
+    private let targets: Targets
     private let icon: @Sendable (OtherApp) -> Data?
     private var active: [String] = []
     private let process: @Sendable (Int32) throws -> ClaudeProcess?
@@ -77,6 +79,11 @@ public actor Refresher {
         let untold: Set<String>
         let openPages: Set<String>
         let t3: [String: T3Thread]
+        let targets: [String: String]
+        /// Of the sessions that aren't Claude's.
+        let otherFacts: [Facts]
+        /// Whether a Claude runs in Orca. No other agent there turns the row grey.
+        let needsOrca: Bool
         /// Days turn, and old threads leave, without anything else changing.
         let minute: Int
     }
@@ -119,8 +126,9 @@ public actor Refresher {
     /// Outside the actor's own queue, so it can be asked while a pass hangs.
     private let shown: Mutex<Shown>
 
-    /// `claude` is his `.claude` folder, `lavish` his `.lavish-axi` and `t3` the list T3 Code keeps, which are only read. `uptime` counts seconds, and stands still while the Mac sleeps.
-    public init(orca: any Orca, claude: URL, memory: Memory, pictures: URL, lavish: URL, t3: T3Threads, icon: @escaping @Sendable (OtherApp) -> Data? = { _ in nil },
+    /// `routes` say which sessions outside Orca can be answered, and where.
+    /// `claude` is his `.claude` folder, `lavish` his `.lavish-axi` and `t3` the list T3 Code keeps, which are only read. `agents` finds the sessions that aren't Claude's. `uptime` counts seconds, and stands still while the Mac sleeps.
+    public init(orca: any Orca, claude: URL, memory: Memory, pictures: URL, lavish: URL, t3: T3Threads, routes: AnswerRoutes = AnswerRoutes(), agents: (any AgentSessions)? = nil, icon: @escaping @Sendable (OtherApp) -> Data? = { _ in nil },
                 process: @escaping @Sendable (Int32) throws -> ClaudeProcess?,
                 clock: @escaping @Sendable () -> Date = { .now }, uptime: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
         self.orca = orca
@@ -130,6 +138,8 @@ public actor Refresher {
         self.lavish = lavish
         lavishPages = LavishPages(state: lavish.appending(path: "state.json"))
         self.t3 = t3
+        self.agents = agents
+        targets = Targets(routes)
         self.icon = icon
         self.process = process
         self.clock = clock
@@ -143,7 +153,7 @@ public actor Refresher {
         shown.withLock { $0.triedAt = $0.triedAt ?? start }
         do {
             let state = try read(orcaIsRunning: orcaIsRunning, orcaIsFront: orcaIsFront)
-            let needsOrca = inputs?.live.contains { $0.orca != nil } ?? false
+            let needsOrca = inputs?.needsOrca ?? false
             let deletedAt = inputs?.saved.deletedAt ?? [:]
             shown.withLock { shown in
                 (shown.state, shown.lastGood, shown.triedAt, shown.hasFailed, shown.isGrey) = (state, uptime(), nil, false, false)
@@ -228,11 +238,12 @@ public actor Refresher {
 
     private func read(orcaIsRunning: Bool, orcaIsFront: Bool) throws -> PageState {
         // Before the transcripts. The other way round, a session that ends in between would look stopped without a reply.
-        let now = clock(), t3 = t3.all()
-        var (live, worktrees, running, untold) = try readLive(orca: orcaIsRunning ? orca : nil, t3: t3, now: now)
+        let now = clock(), t3 = t3.all(now: now), orca = orcaIsRunning ? OnePass(orca) : nil
+        var (live, worktrees, running, untold) = try readLive(orca: orca, t3: t3, now: now)
         // A whole turn in T3 can come and go between passes, even one he has since settled.
         let before = inputs?.t3 ?? t3
-        for (id, thread) in t3 where thread.open?.contains(now) == true || before[id] != thread { running.insert(id) }
+        // Not `seenAt`, which changes when he only looks at a thread.
+        for (id, thread) in t3 where thread.open?.contains(now) == true || before[id]?.link != thread.link || before[id]?.open != thread.open { running.insert(id) }
         let (changed, unread, known) = try readTranscripts(running: running, now: now)
         // Before anything can fail, or the next good pass would not know of it.
         if changed { inputs = nil }
@@ -246,6 +257,10 @@ public actor Refresher {
         if !t3.isEmpty {
             for index in facts.indices where t3[facts[index].sessionID] != nil { facts[index].isInT3 = true }
         }
+        let needsOrca = live.contains { $0.orca != nil }
+        let others = agents?.look(orca: orca, taken: Set(live.compactMap { $0.orca.map { leaf($0.paneKey) } }), now: now, forAction: false) ?? AgentsFound()
+        live += others.live
+        facts += others.facts
         shown.withLock { $0.answered = $0.answered.filter { now.timeIntervalSince($0.value.at) < 15 } }
         for (index, one) in live.enumerated() {
             guard let answer = shown.withLock({ $0.answered[one.sessionID] }) else { continue }
@@ -273,10 +288,11 @@ public actor Refresher {
                 // Later than anything read in this pass, or what he typed a moment ago would count as unseen.
                 saved.seenAt[one.sessionID] = max(now, last.addingTimeInterval(0.001))
             }
-            if let known, unsure.isEmpty { saved.keep(only: known.union(live.map(\.sessionID))) }
+            if let known, let others = others.known, unsure.isEmpty { saved.keep(only: known.union(others).union(live.map(\.sessionID))) }
         }
 
-        let inputs = Inputs(live: live, worktrees: worktrees, hasOrca: orcaIsRunning, saved: saved, untold: untold, openPages: lavishPages.open(), t3: t3, minute: Int(now.timeIntervalSince1970 / 60))
+        let inputs = Inputs(live: live, worktrees: worktrees, hasOrca: orcaIsRunning, saved: saved, untold: untold, openPages: lavishPages.open(), t3: t3,
+                            targets: targets.ready(among: live), otherFacts: others.facts, needsOrca: needsOrca, minute: Int(now.timeIntervalSince1970 / 60))
         if inputs == self.inputs, var state = shown.withLock({ $0.state }) {
             // The settings and icon files can change independently of the sessions.
             state.projects = makeProjects(for: shown.withLock { $0.threads })
@@ -292,7 +308,7 @@ public actor Refresher {
         let here = worktrees.first { $0.id == active.first }?.project
         let icons = makeAppIcons(for: threads.flatMap(\.sessions))
         return pageState(threads: threads, worktrees: orcaIsRunning ? worktrees : nil, saved: saved, pictures: pictures.compactMapValues(\.name), appIcons: icons,
-                         projects: makeProjects(for: threads), here: here, openPages: inputs.openPages, now: now)
+                         projects: makeProjects(for: threads), here: here, openPages: inputs.openPages, targets: inputs.targets, now: now)
     }
 
     /// `untold` holds the sessions that can't be told. For two passes that is an error: Claude may just be writing the file, or ending.
@@ -451,6 +467,28 @@ public actor Refresher {
         }
         usedPictures = used
         return projects
+    }
+}
+
+/// Asks the routes beside the pass. One that hangs holds up no pass: nothing outside Orca can be answered then, and it isn't asked again before it is done.
+private final class Targets: Sendable {
+    private let routes: AnswerRoutes
+    private let state = Mutex((isAsking: false, found: [String: String]()))
+
+    init(_ routes: AnswerRoutes) { self.routes = routes }
+
+    func ready(among live: [Live]) -> [String: String] {
+        guard state.withLock({ state in
+            defer { state.isAsking = true }
+            return !state.isAsking
+        }) else { return [:] }
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = self.routes.ready(among: live)
+            self.state.withLock { $0 = (false, found) }
+            done.signal()
+        }
+        return done.wait(timeout: .now() + 1) == .success ? state.withLock { $0.found } : [:]
     }
 }
 

@@ -17,7 +17,7 @@ struct Message: Codable, Sendable {
     var action: Int?
     var message: String?
     var notes: [String: String]?
-    var id, ask, text: String?
+    var id, ask, target, text: String?
     var ids, asked, close: [String]?
     var page, reopen: Bool?
     var window: UInt32?
@@ -137,9 +137,15 @@ final class Host {
     private let orca: OrcaCLI
     private let processes = ProcessReader()
     private let t3 = T3Threads(home: T3Threads.home)
+    private let agents: OtherAgents
+    #if os(Linux)
+    private let routes = AnswerRoutes([ModRoute(folder: Platform.data.appending(path: "answers"))])
+    #else
+    private let routes = AnswerRoutes()
+    #endif
     private let refresher: Refresher
     private lazy var actions = Actions(orca: orca, hasOrca: { [running] in running.orca.withLock { $0 != nil } }, others: DesktopApps(desktop: desktop),
-                                       claude: Self.claude, t3: t3, memory: memory, process: processes.process,
+                                       routes: routes, claude: Self.claude, t3: t3, agents: agents, memory: memory, process: processes.process,
                                        thread: { [refresher] in refresher.thread(of: $0) }, transcripts: { [refresher] in refresher.transcripts(of: $0) },
                                        raiseOrca: { [running, desktop] in try await Self.raiseOrca(running, desktop) },
                                        page: { [refresher] in refresher.page(of: $0) },
@@ -163,8 +169,9 @@ final class Host {
 
     init() {
         orca = ProcessInfo.processInfo.environment["TRACKER_ORCA"].map { OrcaCLI(path: $0) } ?? OrcaCLI(beside: { [running] in running.orca.withLock { $0?.program } })
+        agents = OtherAgents(t3: t3, codex: OtherAgents.codexHome, agents: builtInAgents)
         refresher = Refresher(orca: orca, claude: Self.claude, memory: memory, pictures: Platform.data.appending(path: "pictures"),
-                              lavish: URL.homeDirectory.appending(path: ".lavish-axi"), t3: t3, process: processes.process)
+                              lavish: URL.homeDirectory.appending(path: ".lavish-axi"), t3: t3, routes: routes, agents: agents, process: processes.process)
     }
 
     func run() async {
@@ -226,7 +233,7 @@ final class Host {
             guard let id = message.id, let ask = message.ask, let text = message.text, let action = message.action else { return }
             Task {
                 await run(action) { [refresher] actions in
-                    let error = await actions.answer(id, askID: ask, text: text)
+                    let error = await actions.answer(id, askID: ask, target: message.target, text: text)
                     if error == nil { refresher.answered(id, askID: ask) }
                     return error
                 }

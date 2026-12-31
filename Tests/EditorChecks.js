@@ -56,13 +56,20 @@ for (const [platform, {app, other, shell, args}] of Object.entries(systems)) if 
   assert.equal(created.length, 1);
   assert.equal(created[0].cwd, folder);
   assert.deepEqual([...created[0].shellArgs], [args, 'claude --resume ' + resume]);
+  const codex = {...request, resume:'codex:'+resume};
+  assert.equal(await ask({...codex, resume:'codex:t3:'+resume}), false);
+  assert.equal(await ask({...codex, resume:'codex:'+resume+'; echo'}), false);
+  assert.equal(await ask({...codex, folder:link}), false);
+  assert.equal(await ask(codex), true);
+  assert.equal(created[1].name, 'codex');
+  assert.deepEqual([...created[1].shellArgs], [args, 'codex resume '+resume]);
   if (platform !== 'win32') return;
   // In WSL it would be another computer with other sessions.
   vscode.env.shell = 'C:\\Windows\\System32\\wsl.exe';
   assert.equal(await ask(request), false);
   vscode.env.shell = 'C:\\Windows\\System32\\cmd.exe';
   assert.equal(await ask(request), true);
-  assert.deepEqual([...created[1].shellArgs], ['/c', 'claude --resume ' + resume]);
+  assert.deepEqual([...created[2].shellArgs], ['/c', 'claude --resume ' + resume]);
 });
 
 function start(platform, home, env = {}) {

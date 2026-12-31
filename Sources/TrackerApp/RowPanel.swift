@@ -7,7 +7,7 @@ final class RowPanel: NSPanel {
     var onPlace: (Place?) -> Void = { _ in }
     /// `action` is the page's number for what he did. `actionEnded` gives it back.
     var onOpen: (_ sessionID: String, _ withPage: Bool, _ reopen: Bool, _ action: Int) -> Void = { _, _, _, _ in }
-    var onAnswer: (_ sessionID: String, _ askID: String, _ text: String, _ action: Int) -> Void = { _, _, _, _ in }
+    var onAnswer: (_ sessionID: String, _ askID: String, _ target: String?, _ text: String, _ action: Int) -> Void = { _, _, _, _, _ in }
     /// `asked` are the ones still doing something that he agreed to stop.
     var onDelete: (_ sessionIDs: [String], _ asked: Set<String>, _ mayClose: Set<String>, _ action: Int) -> Void = { _, _, _, _ in }
     /// `action` is the number of the delete.
@@ -165,8 +165,8 @@ final class RowPanel: NSPanel {
             onPlace(place)
         case .open(let id, let withPage, let reopen, let action):
             onOpen(id, withPage, reopen, action)
-        case .answer(let id, let ask, let text, let action):
-            onAnswer(id, ask, text, action)
+        case .answer(let id, let ask, let target, let text, let action):
+            onAnswer(id, ask, target, text, action)
         case .delete(let ids, let asked, let mayClose, let action):
             onDelete(ids, asked, mayClose, action)
         case .undo(let action):

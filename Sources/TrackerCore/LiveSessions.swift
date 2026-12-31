@@ -31,10 +31,15 @@ public struct Live: Equatable, Sendable {
     public let tabName: String?
     public let statusLine: String?
     public let isFront: Bool
+    /// Which session is in the pane is a guess, or it takes no answers. Nothing may type into it or close it.
+    public internal(set) var opensOnly = false
 
     /// Nil when it runs in another app. Whatever types into a session or closes it asks for this, so it can't reach one there.
     public var orca: OrcaSpot? { if case .orca(let pane) = spot { pane } else { nil } }
     public var otherApp: OtherApp? { if case .app(let app) = spot { app } else { nil } }
+    /// T3 identifies the card by thread. Sending also requires the provider's original session.
+    var codexNativeID: String?
+    var isClaudes: Bool { !sessionID.contains(":") }
 
     public init(sessionID: String, status: ClaudeStatus, isStatusKnown: Bool = true, waitingFor: String? = nil, paneKey: String, terminal: String, worktreeID: String, project: String,
                 tabName: String?, statusLine: String?, isFront: Bool) {
@@ -90,14 +95,89 @@ public struct ClaudeProcess: Equatable, Sendable {
 public func liveSessions(orca: (any Orca)?, claudeSessionsFolder: URL, t3: [String: T3Thread] = [:], now: Date = .now, process: (Int32) throws -> ClaudeProcess?,
                          onUnsure: (Int32, String?, any Error) throws -> Void = { throw $2 }) throws
     -> (live: [Live], worktrees: [OrcaWorktree], running: [Int32: String], closedInT3: Set<String>) {
+    let (claims, running, others, inT3, threads, closedInT3) = try readSessions(in: claudeSessionsFolder, t3: t3, now: now, process: process, onUnsure: onUnsure)
+    if orca == nil, !claims.isEmpty { throw LiveSessionsError.noOrca }
+    // Without a session in Orca nothing depends on it but some names.
+    let worktrees = claims.isEmpty ? (try? orca?.worktrees()) ?? [] : try orca?.worktrees() ?? []
+    let terminals = claims.isEmpty ? nil : try orca?.terminals()
+    let live = (terminals?.panes ?? []).compactMap { pane -> Live? in
+        guard let terminals, let one = claims[leaf(pane.paneKey)].flatMap(owner) else { return nil }
+        let status = one.status.flatMap(ClaudeStatus.init)
+        // A status this app does not know yet reads as stopped, because a session left out here would look closed.
+        return Live(one.sessionId, status: status ?? .idle, isStatusKnown: status != nil, waitingFor: one.waitingFor, in: pane, of: terminals, worktrees)
+    }
+    let all = live + others.map { session, process in
+        session.live(at: place(of: process, folder: session.cwd), project: project(of: session.cwd ?? "", among: worktrees))
+    } + inT3 + threads.map { Live(sessionID: $0, status: .idle, spot: .app(OtherApp(app: nil, link: $1.link)), project: "") }
+    // A card identifies the transcript, not a particular copy of a session running twice.
+    let counts = Dictionary(running.values.map { ($0, 1) }, uniquingKeysWith: +)
+    return (all.filter { counts[$0.sessionID] ?? 1 == 1 }, worktrees, running, closedInT3.filter { counts[$0] == 1 })
+}
+
+extension Live {
+    /// A session in a pane of Orca, with what Orca says about that pane.
+    init(_ sessionID: String, status: ClaudeStatus, isStatusKnown: Bool, waitingFor: String? = nil, in pane: OrcaPane, of terminals: OrcaTerminals, _ worktrees: [OrcaWorktree]) {
+        // Orca gives a pane a new tab id when it moves to its own tab. Only the leaf id stays.
+        let leafID = leaf(pane.paneKey)
+        let worktree = worktrees.first { $0.id == pane.worktreeID }
+        let tab = terminals.tabs.first { $0.worktreeID == pane.worktreeID && pane.paneKey.hasPrefix("\($0.id):") }
+        let isInSight = worktree?.isActive == true && tab?.isActive == true
+        self.init(sessionID: sessionID, status: status, isStatusKnown: isStatusKnown, waitingFor: waitingFor,
+                  paneKey: pane.paneKey, terminal: pane.handle, worktreeID: pane.worktreeID,
+                  project: worktree?.project ?? TrackerCore.project(of: pane, among: worktrees),
+                  tabName: tab?.title, statusLine: worktree?.statusLines.first { leaf($0.key) == leafID }?.value,
+                  isFront: isInSight && tab?.activeLeafID == leafID)
+    }
+}
+
+/// Where a process runs that isn't in a pane of Orca.
+func place(of process: ClaudeProcess, folder: String?) -> OtherApp {
+    let warp = ["warp.app", "warppreview.app", "warp preview.app", "warp", "warp-terminal", "warp-terminal-preview", "warp.exe"].contains(process.app?.lastPathComponent.lowercased() ?? "")
+    let link = warp && process.environment["TERM_PROGRAM"] == "WarpTerminal" ? warpLink(process.environment["WARP_FOCUS_URL"]) : nil
+    return OtherApp(app: process.app, parents: process.parents, link: link, folder: folder)
+}
+
+/// Orca can take seconds to answer. Check Claude alone at the last moment, also before starting a closed session.
+func checkSession(_ id: String, isStill live: Live?, in folder: URL, process: (Int32) throws -> ClaudeProcess?) throws(ActionError) {
+    guard let now = try? readSessions(in: folder, t3: [:], now: .now, process: process, requireAll: true, onUnsure: { throw $2 }) else { throw .unreadable }
+    guard let live else {
+        if now.running.values.contains(id) { throw .moved }
+        return
+    }
+    guard let pane = live.orca, let front = now.claims[leaf(pane.paneKey)].flatMap(owner),
+          front.sessionId == id, front.status == live.status.rawValue, now.running.values.count(where: { $0 == id }) == 1 else { throw .moved }
+}
+
+/// The same for a session outside Orca: it is where it was, only there, and has stopped.
+func checkSession(_ id: String, isStillAt place: OtherApp, in folder: URL, t3: [String: T3Thread], now: Date, process: (Int32) throws -> ClaudeProcess?) throws(ActionError) {
+    guard let now = try? readSessions(in: folder, t3: t3, now: now, process: process, requireAll: true, onUnsure: { throw $2 }) else { throw .unreadable }
+    let count = now.running.values.count { $0 == id }
+    let status: String?
+    if place.link?.scheme == "t3code" {
+        // T3 Code can end a thread's process between turns.
+        if count == 0, now.threads[id]?.link == place.link { return }
+        guard count == 1, let one = now.inT3.first(where: { $0.sessionID == id }), one.otherApp?.link == place.link else { throw .moved }
+        status = one.isStatusKnown ? one.status.rawValue : nil
+    } else {
+        guard count == 1, let one = now.others.first(where: { $0.session.sessionId == id }), one.process.parents.first == place.parents.first else { throw .moved }
+        status = one.session.status
+    }
+    guard status == "idle" || status == "shell" else { throw .notReady }
+}
+
+typealias Claim = (session: Running, process: ClaudeProcess)
+
+func readSessions(in folder: URL, t3: [String: T3Thread], now: Date, process: (Int32) throws -> ClaudeProcess?, requireAll: Bool = false,
+                  onUnsure: (Int32, String?, any Error) throws -> Void) throws
+    -> (claims: [String: [Claim]], running: [Int32: String], others: [Claim], inT3: [Live], threads: [String: T3Thread], closedInT3: Set<String>) {
     var running: [Int32: String] = [:]
-    var claims: [String: [(session: Running, process: ClaudeProcess)]] = [:]
-    var others: [(session: Running, process: ClaudeProcess)] = []
+    var claims: [String: [Claim]] = [:]
+    var others: [Claim] = []
     // Their project comes from the transcript, because that is there with and without a process.
     var threads = t3.filter { $0.value.open?.contains(now) == true }
     var inT3: [Live] = []
     var closedInT3: Set<String> = []
-    for file in try claudeFiles(in: claudeSessionsFolder) where file.pathExtension == "json" {
+    for file in try claudeFiles(in: folder) where file.pathExtension == "json" {
         guard let session = readRunning(file) else {
             guard let pid = Int32(file.deletingPathExtension().lastPathComponent) else { continue }
             do { if try process(pid) != nil { throw LiveSessionsError.unreadable } } catch { try onUnsure(pid, nil, error) }
@@ -106,8 +186,8 @@ public func liveSessions(orca: (any Orca)?, claudeSessionsFolder: URL, t3: [Stri
         // A `claude -p` or background Claude started by a session inherits that session's pane.
         let thread = session.entrypoint == "t3-code" ? t3[session.sessionId] : nil
         guard session.kind == "interactive", session.entrypoint == "cli" || thread != nil else {
-            // One that can't be checked counts as running. It has no place on the row, so it is no reason to stop.
-            do { if try find(session, process) == nil { continue } } catch {}
+            // The row can count an uncertain one as running. The last check before an action can't guess.
+            do { if try find(session, process) == nil { continue } } catch where !requireAll {}
             running[session.pid] = session.sessionId
             threads[session.sessionId] = nil
             continue
@@ -138,38 +218,8 @@ public func liveSessions(orca: (any Orca)?, claudeSessionsFolder: URL, t3: [Stri
         }
         claims[leaf(key), default: []].append((session, process))
     }
-
-    if orca == nil, !claims.isEmpty { throw LiveSessionsError.noOrca }
-    // Without a session in Orca nothing depends on it but some names.
-    let worktrees = claims.isEmpty ? (try? orca?.worktrees()) ?? [] : try orca?.worktrees() ?? []
-    let terminals = claims.isEmpty ? nil : try orca?.terminals()
-    let live = (terminals?.panes ?? []).compactMap { pane -> Live? in
-        // Orca gives a pane a new tab id when it moves to its own tab. Only the leaf id stays.
-        let leafID = leaf(pane.paneKey)
-        guard let one = claims[leafID].flatMap(owner) else { return nil }
-        let worktree = worktrees.first { $0.id == pane.worktreeID }
-        let tab = terminals?.tabs.first { $0.worktreeID == pane.worktreeID && pane.paneKey.hasPrefix("\($0.id):") }
-        let status = one.status.flatMap(ClaudeStatus.init)
-        return Live(
-            sessionID: one.sessionId,
-            // A status this app does not know yet reads as stopped, because a session left out here would look closed.
-            status: status ?? .idle, isStatusKnown: status != nil, waitingFor: one.waitingFor,
-            paneKey: pane.paneKey, terminal: pane.handle, worktreeID: pane.worktreeID,
-            project: worktree?.project ?? project(of: pane, among: worktrees),
-            tabName: tab?.title, statusLine: worktree?.statusLines.first { leaf($0.key) == leafID }?.value,
-            isFront: worktree?.isActive == true && tab?.isActive == true && tab?.activeLeafID == leafID)
-    }
-    let all = live + others.map { session, process in
-        let warp = warps.contains(process.app?.lastPathComponent.lowercased() ?? "")
-        let link = warp && process.environment["TERM_PROGRAM"] == "WarpTerminal" ? warpLink(process.environment["WARP_FOCUS_URL"]) : nil
-        return session.live(at: OtherApp(app: process.app, parents: process.parents, link: link, folder: session.cwd), project: project(of: session.cwd ?? "", among: worktrees))
-    } + inT3 + threads.map { Live(sessionID: $0, status: .idle, spot: .app(OtherApp(app: nil, link: $1.link)), project: "") }
-    // A card identifies the transcript, not a particular copy of a session running twice.
-    let counts = Dictionary(running.values.map { ($0, 1) }, uniquingKeysWith: +)
-    return (all.filter { counts[$0.sessionID] ?? 1 == 1 }, worktrees, running, closedInT3.filter { counts[$0] == 1 })
+    return (claims, running, others, inT3, threads, closedInT3)
 }
-
-private let warps: Set = ["warp.app", "warppreview.app", "warp preview.app", "warp", "warp-terminal", "warp-terminal-preview", "warp.exe"]
 
 /// Nil when the session has ended. Its file can be left behind, with a number that now belongs to another Claude.
 private func find(_ session: Running, _ process: (Int32) throws -> ClaudeProcess?) throws -> ClaudeProcess? {
@@ -198,7 +248,7 @@ private func project(of pane: OrcaPane, among worktrees: [OrcaWorktree]) -> Stri
     return worktrees.first { repo != nil && $0.id.hasPrefix(repo!) }?.project ?? URL(filePath: pane.worktreePath).lastPathComponent
 }
 
-private struct Running: Decodable {
+struct Running: Decodable {
     let pid: Int32
     let sessionId: String
     let status, waitingFor, kind, entrypoint, procStart, cwd: String?

@@ -9,7 +9,7 @@ enum PageMessage {
     case tuck(Bool)
     case place(Place?)
     case open(String, withPage: Bool, reopen: Bool, action: Int)
-    case answer(String, ask: String, text: String, action: Int)
+    case answer(String, ask: String, target: String?, text: String, action: Int)
     case delete([String], asked: Set<String>, mayClose: Set<String>, action: Int)
     case undo(action: Int)
     /// What a right-click was on, or nil when its menu should close.
@@ -151,7 +151,7 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         case "answer":
             guard let id = body["id"] as? String, let ask = body["ask"] as? String, let text = body["text"] as? String,
                   let action = body["action"] as? Int else { return }
-            onMessage(.answer(id, ask: ask, text: text, action: action))
+            onMessage(.answer(id, ask: ask, target: body["target"] as? String, text: text, action: action))
         case "delete":
             guard let ids = body["ids"] as? [String], let asked = body["asked"] as? [String], let action = body["action"] as? Int else { return }
             onMessage(.delete(ids, asked: Set(asked), mayClose: Set(body["close"] as? [String] ?? []), action: action))

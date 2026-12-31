@@ -203,6 +203,8 @@ private final class FakeApps: OtherApps {
 
 /// The session "a" as the string last showed it: open in the first pane, or closed. "b" runs in the second one.
 private struct Garden {
+    let agents = FakeAgents()
+    let route = FakeRoute()
     let orca = FakeOrca()
     let others = FakeApps()
     let undoTime = StillClock()
@@ -213,7 +215,7 @@ private struct Garden {
 
     /// `status` is what "a" was doing. `both` puts "b" on the string too, as the next session of the thread.
     init(shownOpen: Bool = false, page: String? = nil, status: ClaudeStatus = .idle, both: Bool = false, cwd: String = deep, saved: Saved = Saved(worktree: ["a": "w"]), limits: (run: Double, show: Double) = (10, 3),
-         transcripts: [URL] = [], place: OtherApp? = nil, hasOrca: Bool = true, isInT3: Bool = false) throws {
+         transcripts: [URL] = [], place: OtherApp? = nil, hasOrca: Bool = true, isInT3: Bool = false, card: (Facts, Live?)? = nil) throws {
         t3 = try T3Desk()
         let folder = FileManager.default.temporaryDirectory.appending(path: "tracker-actions-\(UUID().uuidString)")
         let sessions = folder.appending(path: "claude/sessions")
@@ -230,9 +232,9 @@ private struct Garden {
             if let place, id == "a" { return Live(sessionID: id, status: status, spot: .app(place), project: "garden") }
             return Live(sessionID: id, status: status, paneKey: "t\(pane):\(pane)", terminal: "term_\(pane)", worktreeID: "w", project: "garden", tabName: nil, statusLine: nil, isFront: false)
         }
-        let thread = buildThreads(facts: both ? [facts("a", "You are session pond-1."), facts("b", "You are session pond-2.")] : [facts("a", "Dig a pond")],
-                                  live: shownOpen ? [live("a", 1, status), live("b", 2, .idle)] : [], worktrees: [], saved: Saved(), now: start)[0]
-        actions = Actions(orca: orca, hasOrca: { hasOrca }, others: others, claude: folder.appending(path: "claude"), t3: T3Threads(home: t3.home), memory: memory,
+        let thread = buildThreads(facts: card.map { [$0.0] } ?? (both ? [facts("a", "You are session pond-1."), facts("b", "You are session pond-2.")] : [facts("a", "Dig a pond")]),
+                                  live: card.map { [$0.1].compactMap { $0 } } ?? (shownOpen ? [live("a", 1, status), live("b", 2, .idle)] : []), worktrees: [], saved: Saved(), now: start)[0]
+        actions = Actions(orca: orca, hasOrca: { hasOrca }, others: others, routes: AnswerRoutes([route]), claude: folder.appending(path: "claude"), t3: T3Threads(home: t3.home), agents: agents, memory: memory,
                           process: { pid in ClaudeProcess(environment: ["ORCA_PANE_KEY": "t\(pid):\(pid)", "TERM_PROGRAM": pid < 9 ? "Orca" : "zed"], tty: "tty\(pid)", isForeground: true, startedAt: start,
                                                            app: URL(filePath: pid < 9 ? "/Applications/Orca.app" : zed), parents: [pid]) },
                           thread: { id in thread.sessions.contains { $0.facts.sessionID == id } ? thread : nil }, transcripts: { _ in transcripts }, raiseOrca: { [orca] in
@@ -1398,3 +1400,209 @@ func aCloseIsCalledFailedOnlyWhileThePaneIsStillThere(error: any Error & Sendabl
     }
     #expect(told.withLock { $0 } == [true, false])
 }
+
+private final class FakeAgents: AgentSessions {
+    struct Desk {
+        var found = AgentsFound()
+        var loaded: Set<String>? = []
+        /// What `check` gives. Without one it isn't proven to be anywhere.
+        var now: AgentNow?
+        var error: ActionError?
+        var looks = 0, checks = 0
+        var taken: Set<String> = []
+        /// Run before `look` and `check` answer, with how often each was asked.
+        var onLook: @Sendable (Int) -> Void = { _ in }
+        var onCheck: @Sendable (Int) -> Void = { _ in }
+    }
+    let desk = Mutex(Desk())
+
+    func look(orca: (any Orca)?, taken: Set<String>, now: Date, forAction: Bool) -> AgentsFound {
+        #expect(forAction)
+        let (looked, count) = desk.withLock { $0.looks += 1; $0.taken = taken; return ($0.onLook, $0.looks) }
+        looked(count)
+        return desk.withLock { $0.found }
+    }
+    func loaded() throws(ActionError) -> Set<String> {
+        guard let ids = desk.withLock({ $0.loaded }) else { throw .unreadable }
+        return ids
+    }
+    func check(_ id: String, orca: any Orca, now: Date) throws(ActionError) -> AgentNow {
+        let (checked, count) = desk.withLock { $0.checks += 1; return ($0.onCheck, $0.checks) }
+        checked(count)
+        let (answer, error) = desk.withLock { ($0.now, $0.error) }
+        if let error { throw error }
+        guard let answer else { throw .moved }
+        return answer
+    }
+}
+
+/// Takes an answer for any session once a test gives it a target.
+private final class FakeRoute: AnswerRoute {
+    struct Desk {
+        var target: String?
+        var calls: [String] = []
+        /// Runs once the route has made sure of the target.
+        var beforeRecheck: @Sendable () throws -> Void = {}
+        var error: (any Error & Sendable)?
+    }
+    let desk = Mutex(Desk())
+
+    func ready(among live: [Live]) -> [String: String] {
+        guard let target = desk.withLock({ $0.target }) else { return [:] }
+        return Dictionary(uniqueKeysWithValues: live.map { ($0.sessionID, target) })
+    }
+    func send(_ text: String, to live: Live, target: String, reply: Reply, recheck: @Sendable () async throws -> Void) async throws {
+        try desk.withLock { $0.beforeRecheck }()
+        try await recheck()
+        try desk.withLock { desk in
+            desk.calls.append("\(live.sessionID) at \(target) after \(reply.id) | \(text)")
+            if let error = desk.error { throw error }
+        }
+    }
+}
+
+// MARK: Answering outside Orca
+
+/// "a" runs in Zed as pid 9, has just given the reply "r1", and a route reaches it at "now".
+private func askingInZed(hasOrca: Bool = true, place: OtherApp = OtherApp(app: URL(filePath: zed), parents: [9])) throws -> Garden {
+    let garden = try Garden(shownOpen: true, place: place, hasOrca: hasOrca)
+    try garden.run("a", pid: 9)
+    try garden.say(at: 0)
+    try garden.say("r1", at: 5)
+    garden.route.desk.withLock { $0.target = "now" }
+    return garden
+}
+
+private extension Garden {
+    var routed: [String] { route.desk.withLock { $0.calls } }
+    func answer(_ text: String = "Plant it", askID: String = "r1", target: String? = "now") async -> ActionError? {
+        await actions.answer("a", askID: askID, target: target, text: text)
+    }
+}
+
+@Test(arguments: [true, false], ["idle", "shell"])
+func anAnswerOutsideOrcaGoesByTheRoute(hasOrca: Bool, status: String) async throws {
+    let garden = try askingInZed(hasOrca: hasOrca)
+    try garden.run("a", pid: 9, status: status)
+    #expect(await garden.answer(" Plant\nit ") == nil)
+    #expect(garden.routed == ["a at now after r1 | Plant it"])
+    #expect(garden.calls.isEmpty && garden.others.calls.withLock { $0 }.isEmpty)
+}
+
+@Test func anAnswerGoesOnlyToTheTargetOfItsCard() async throws {
+    let garden = try askingInZed()
+    #expect(await garden.answer(target: nil) == .notReady)
+    #expect(await garden.answer(target: "before") == .moved)
+    garden.route.desk.withLock { $0.target = nil }
+    #expect(await garden.answer() == .moved)
+    #expect(garden.routed.isEmpty)
+    garden.route.desk.withLock { $0.target = "now" }
+    #expect(await garden.answer() == nil, "none of these keeps it back")
+}
+
+// MARK: Other agents
+
+private func facts(_ id: String, inT3: Bool = false, cwd: String = "/usr/bin", replied: String? = "r1") -> Facts {
+    var facts = Facts(sessionID: id, cwd: cwd, firstPrompt: "Prune the plums", startedAt: start, lastMessageAt: start.addingTimeInterval(5), lastHumanAt: start,
+                      lastReply: replied.map { Reply(id: $0, at: start.addingTimeInterval(5), forYou: .nothing) })
+    facts.agent = agent(String(id.prefix { $0 != ":" }))
+    facts.isInT3 = inT3
+    facts.lastTypedAt = start
+    return facts
+}
+
+private func live(_ id: String, pane: Int = 1, _ status: ClaudeStatus = .idle, isKnown: Bool = true, opensOnly: Bool = false, at place: OtherApp? = nil) -> Live {
+    let spot = place.map(Spot.app) ?? .orca(OrcaSpot(paneKey: "t\(pane):\(pane)", terminal: "term_\(pane)", worktreeID: "w"))
+    var live = Live(sessionID: id, status: status, isStatusKnown: isKnown, spot: spot, project: "garden")
+    live.opensOnly = opensOnly
+    return live
+}
+
+private let plum = "codex:01a2c570-35f2-7943-a144-0000000000aa"
+
+
+/// Codex's session on the string, open in the first pane or closed, 10 seconds after its start. It is still as the string shows it.
+private func orchard(_ shown: Live? = live(plum), _ card: Facts = facts(plum), saved: Saved = Saved(), limits: (run: Double, show: Double) = (10, 0.1), hasOrca: Bool = true) throws -> Garden {
+    let garden = try Garden(saved: saved, limits: limits, hasOrca: hasOrca, card: (card, shown))
+    garden.agents.desk.withLock {
+        $0.found = AgentsFound(facts: [card], live: shown.map { [$0] } ?? [])
+        $0.loaded = shown == nil ? [] : [card.sessionID]
+        $0.now = shown.map { AgentNow(live: $0, facts: card, isPromptEmpty: true) }
+    }
+    garden.set {
+        $0.now += 10
+        $0.onCreate = { [agents = garden.agents] in agents.desk.withLock { $0.found.live = [live(card.sessionID, opensOnly: true)] } }
+    }
+    return garden
+}
+
+private extension Garden {
+    /// What the check right before an answer or a close finds.
+    func prove(_ live: Live = live(plum), _ facts: Facts = facts(plum), isPromptEmpty: Bool = true) {
+        agents.desk.withLock { $0.now = AgentNow(live: live, facts: facts, isPromptEmpty: isPromptEmpty) }
+    }
+}
+
+@Test func anAnswerGoesToAProvenCodex() async throws {
+    let garden = try orchard()
+    #expect(await garden.actions.answer(plum, askID: "r1", text: "Plant it, 3 / 4 deep!\n") == nil)
+    #expect(await garden.actions.answer(plum, askID: "r1", text: "Plant it") == .askChanged, "and only once")
+    #expect(garden.calls == ["send term_1 | Plant it, 3 / 4 deep!"])
+    #expect(garden.agents.desk.withLock { $0.checks } == 1)
+}
+
+@Test func anAnswerToACodexThatIsNotProvenIsNotSent() async throws {
+    let refused: [(ActionError, (Garden) -> Void)] = [
+        (.moved, { $0.prove(live(plum, opensOnly: true)) }), (.moved, { $0.prove(live(plum, pane: 2)) }),
+        (.moved, { $0.prove(live(plum, at: OtherApp(app: URL(filePath: zed)))) }), (.moved, { $0.prove(live("codex:pear")) }),
+        (.moved, { $0.prove(live(plum), facts("codex:pear")) }), (.moved, { $0.agents.desk.withLock { $0.now = nil } }),
+        (.unchecked, { $0.agents.desk.withLock { $0.error = .unreadable } }),
+        (.notReady, { $0.prove(live(plum, .busy)) }), (.notReady, { $0.prove(live(plum, .waiting)) }), (.notReady, { $0.prove(live(plum, isKnown: false)) }),
+        (.askChanged, { $0.prove(live(plum), facts(plum, replied: "r2")) }), (.askChanged, { $0.prove(live(plum), facts(plum, replied: nil)) }),
+        // Words in the prompt, or a menu.
+        (.promptNotEmpty, { $0.prove(isPromptEmpty: false) }),
+    ]
+    for (index, (error, spoil)) in refused.enumerated() {
+        let garden = try orchard()
+        spoil(garden)
+        #expect(await garden.actions.answer(plum, askID: "r1", text: "Plant it") == error, "\(index)")
+        #expect(garden.calls == [])
+    }
+}
+
+@Test func onlyACodexThatWasCertainAtTheTapTakesAnswers() async throws {
+    // The check would find each of them in the first pane.
+    for shown in [live(plum, opensOnly: true), live("gemini:1"), live(plum, at: OtherApp(app: URL(filePath: zed))), nil] {
+        let id = shown?.sessionID ?? plum
+        let garden = try orchard(shown, facts(id))
+        garden.prove(live(id), facts(id))
+        #expect(await garden.actions.answer(id, askID: "r1", text: "Plant it") == .notReady)
+        #expect(garden.calls == [] && garden.others.calls.withLock { $0 } == [])
+    }
+    let noOrca = try orchard(hasOrca: false)
+    #expect(await noOrca.actions.answer(plum, askID: "r1", text: "Plant it") == .orca("not running"))
+    #expect(noOrca.calls == [])
+}
+
+@Test(arguments: ["!ls", " /quit", "/", "\n!", "Look at @beds", "@", "Pay $5", "one\n$two", "a\u{a0}@b", "/\u{301}x", "Dig @\u{301}x"])
+func nothingThatCodexWouldRunOrLookUpIsSent(text: String) async throws {
+    let garden = try orchard()
+    #expect(await garden.actions.answer(plum, askID: "r1", text: text) == .notReady)
+    #expect(garden.calls == [] && garden.agents.desk.withLock { $0.checks } == 0)
+}
+
+
+#if os(macOS)
+@Test func codexResumesWithItsOwnIDAndOnlyOnce() async throws {
+    let app = try orchard(nil, saved: Saved(app: [plum: zed]))
+    app.agents.desk.withLock { $0.loaded = [plum] }
+    #expect(await app.actions.open(plum) == .stillLoaded)
+    #expect(app.others.calls.withLock { $0.isEmpty })
+    app.agents.desk.withLock { $0.loaded = [] }
+    #expect(await app.actions.open(plum) == .copied)
+    #expect(app.others.calls.withLock { $0 } == ["resume \(plum) at /usr/bin in Zed.app | cd '/usr/bin' && codex resume '01a2c570-35f2-7943-a144-0000000000aa'"])
+    let pane = try orchard(nil, saved: Saved(worktree: [plum:"w"]))
+    #expect(await pane.actions.open(plum) == nil)
+    #expect(pane.calls == ["create w | cd '/usr/bin' && codex resume '01a2c570-35f2-7943-a144-0000000000aa' | Prune the plums", "raise"])
+}
+#endif

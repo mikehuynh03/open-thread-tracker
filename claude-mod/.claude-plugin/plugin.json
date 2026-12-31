@@ -1,0 +1,6 @@
+{
+  "name": "open-thread-tracker",
+  "author": { "name": "Open Thread Tracker" },
+  "version": "0.1.0",
+  "description": "Takes an answer you pick in Open Thread Tracker and gives it to this session as your next message"
+}

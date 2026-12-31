@@ -21,14 +21,18 @@ public struct PageState: Codable, Equatable, Sendable {
         public var canReopen: Bool
         /// Why it can't be reopened.
         public var problem: String?
-        /// The app it is open in when that isn't Orca. It can only be answered there. Empty when the app isn't known.
+        /// The app it is open in when that isn't Orca. Without `answerTo` it can only be answered there. Empty when the app isn't known. "Orca" for a pane there that may only be opened.
         public var app: String?
         /// The icon of the app it is open in, also of Orca, when one could be made. Never without a name for it.
         public var appIcon: String?
+        /// The agent name. Older recordings have no agent field.
+        public var agent: String? = nil
         /// Nothing can be answered from the row while a menu is open in the session.
         public var atMenu: Bool
         /// A delete would stop something, so it asks first. The state doesn't say so: a question can wait while a command runs on.
         public var working: Bool
+        /// Where an answer to a session outside Orca goes, or nil when it can't be answered from here. The page only hands it back with the answer.
+        public var answerTo: String?
         /// The id of the reply he can answer, or empty when there is none. An answer goes back with it.
         public var reply: String
         /// Seconds since 1970: since when it waits for him, or works. Nil in every other state.
@@ -80,9 +84,14 @@ public extension PageState {
 
 /// `threads` come sorted from `buildThreads`. `worktrees` is nil without Orca. `pictures` holds the file names of the small copies, and `appIcons` those of the apps' icons, by session id.
 public func pageState(threads: [SessionThread], worktrees: [OrcaWorktree]?, saved: Saved, pictures: [String: String], appIcons: [String: String] = [:], projects: [PageState.Project] = [],
-                      here: String? = nil, openPages: Set<String> = [], now: Date, calendar: Calendar = .current) -> PageState {
+                      here: String? = nil, openPages: Set<String> = [], targets: [String: String] = [:], now: Date, calendar: Calendar = .current) -> PageState {
     func canShowQuestion(_ session: Session) -> Bool {
         session.live != nil && session.live?.status != .busy && !session.isAtMenu
+    }
+    func target(of session: Session) -> String? {
+        // With a guessed status the answer would be refused.
+        guard canShowQuestion(session), session.live?.otherApp != nil, session.live?.isStatusKnown == true else { return nil }
+        return targets[session.facts.sessionID]
     }
     func ask(of session: Session) -> PageState.Ask? {
         guard session.state == .needsYou, canShowQuestion(session), case .ask(let question, let answers) = session.facts.openReply?.forYou else { return nil }
@@ -113,12 +122,14 @@ public func pageState(threads: [SessionThread], worktrees: [OrcaWorktree]?, save
             id: facts.sessionID, state: name(of: session.state), open: session.live != nil, canUsePane: session.canUsePane,
             canReopen: problem == nil, problem: problem, app: app,
             appIcon: session.live != nil && app != "" ? appIcons[facts.sessionID].map { "tracker://p/\($0)" } : nil,
+            agent: facts.agent?.name ?? "Claude",
             atMenu: session.isAtMenu,
-            // Removing one there stops nothing.
-            working: session.isWorking && session.canUsePane, reply: facts.openReply?.id ?? "",
+            // Removing one there stops nothing, and neither does removing another agent's.
+            working: session.isWorking && session.canUsePane, answerTo: target(of: session), reply: facts.openReply?.id ?? "",
             since: since(session)?.timeIntervalSince1970, picture: pictures[facts.sessionID].map { "tracker://p/\($0)" },
             title: title, line: line, day: day(facts.lastMessageAt, now: now, calendar),
-            page: lavishPage(of: session, in: thread, open: openPages).map { URL(filePath: $0).deletingPathExtension().lastPathComponent }, ask: ask(of: session))
+            page: lavishPage(of: session, in: thread, open: openPages).map { URL(filePath: $0).deletingPathExtension().lastPathComponent },
+            ask: ask(of: session))
     }
     return PageState(
         problem: nil, projects: projects, here: here, threads: threads.map { thread in

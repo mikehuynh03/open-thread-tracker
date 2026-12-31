@@ -13,8 +13,11 @@ public struct Session: Equatable, Sendable {
 
     /// A menu is open in the session, so nothing can be answered from the row, whatever its last reply asked. Offer only Open.
     public var isAtMenu: Bool { live?.status == .waiting }
-    /// The card can request a terminal action. Actions verifies the pane again before a send or close.
-    var canUsePane: Bool { live?.orca != nil }
+    /// A busy Codex keeps working in its daemon after a close. Other agents only support Open.
+    var canUsePane: Bool {
+        guard let live, live.orca != nil, !live.opensOnly else { return false }
+        return facts.agent == nil || (facts.agent?.id == "codex" && live.isStatusKnown && live.status == .idle)
+    }
     /// Something runs in it, or waits at a menu, whatever its last reply said.
     public var isWorking: Bool { live.map { $0.status != .idle } ?? false }
 }
@@ -45,9 +48,10 @@ public func buildThreads(facts: [Facts], live: [Live], worktrees: [OrcaWorktree]
         // Deleted and cleared sessions are dropped after the states are set, so deleting one never wakes the one before it.
         let sessions = group.members.enumerated().map { index, member in
             let id = member.facts.sessionID
+            let isUnknown = member.facts.agent != nil && open[id]?.isStatusKnown == false
             let next = index + 1 < group.members.count ? group.members[index + 1].facts.startedAt : nil
             return Session(facts: member.facts, live: open[id], number: member.number, saysItsNumber: member.saysItsNumber,
-                           state: state(of: member.facts, status: open[id]?.status, nextStartedAt: next, seenAt: saved.seenAt[id]))
+                           state: isUnknown ? .resting : state(of: member.facts, status: open[id]?.status, nextStartedAt: next, seenAt: saved.seenAt[id]))
         }.filter { session in
             let id = session.facts.sessionID
             guard let doneAt = [saved.deletedAt[id], clearedAt[id]].compactMap({ $0 }).max() else { return true }
@@ -114,7 +118,11 @@ private struct Title {
 }
 
 private func groups(_ facts: [Facts], _ tabNames: [String: String]) -> [Group] {
-    let sessions = facts.sorted { ($0.startedAt, $0.sessionID) < ($1.startedAt, $1.sessionID) }.map { facts in
+    // Another agent's session is a thread of its own, or it would put the one before it in Claude's thread to rest.
+    let others = facts.filter { $0.agent != nil }.map { facts in
+        Group(key: facts.sessionID, name: tabNames[facts.sessionID] ?? facts.title ?? firstLine(of: facts.firstPrompt), members: [(facts, nil, false)])
+    }
+    let sessions = facts.filter { $0.agent == nil }.sorted { ($0.startedAt, $0.sessionID) < ($1.startedAt, $1.sessionID) }.map { facts in
         (facts: facts, file: handoffFile(in: facts.firstPrompt),
          title: titleInPrompt(facts.firstPrompt) ?? tabNames[facts.sessionID].flatMap(titleOfTab))
     }
@@ -151,7 +159,7 @@ private func groups(_ facts: [Facts], _ tabNames: [String: String]) -> [Group] {
         }
         groups[key] = group
     }
-    return Array(groups.values)
+    return groups.values + others
 }
 
 private func spaced(_ name: String) -> String { name.replacing("-", with: " ") }

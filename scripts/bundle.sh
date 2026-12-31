@@ -76,6 +76,7 @@ end
 if start "$target" && sleep 2 && runs "$target"; then
   rm -rf "$old"
   echo "Installed and started $target"
+  bash scripts/setup.sh
   exit 0
 fi
 

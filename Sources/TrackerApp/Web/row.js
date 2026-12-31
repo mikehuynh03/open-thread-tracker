@@ -265,6 +265,7 @@ window.tracker = (() => {
 
   let pending, editing, typing = false, heldKey, keyboardTimer;
   const drafts = new Map(), replies = new Map();
+  const canAnswer = s => !s.atMenu && (s.answerTo !== undefined || canUsePane(s));
   function answerFor(s) {
     const reply = replies.get(s.id);
     // The answer itself brings the next reply, and `Sent` stays in its place until it ends.
@@ -279,20 +280,20 @@ window.tracker = (() => {
   }
 
   function send() {
-    const {reply} = pending, {id,ask,text} = reply;
+    const {reply} = pending, {id,ask,target,text} = reply;
     clearTimeout(pending.timer);
     pending = null;
     reply.note.settle(reply.note.text);
     actions.set(++action,reply);
     acting = true;
-    post('answer',{id,ask,text,action});
+    post('answer',{id,ask,target:target ?? null,text,action});
   }
 
   function answer(session,text) {
     if (!text || state.problem || answerFor(session)) return;
     if (pending) send();
     stopEditing();
-    const reply = {id:session.id,ask:session.reply,text};
+    const reply = {id:session.id,ask:session.reply,target:session.answerTo,text};
     reply.note = note('Sending: '+text,{lasts:5000,onUndo() { cancel(); draw(); }});
     replies.set(reply.id,reply);
     pending = {reply,timer:setTimeout(() => { send(); draw(true); },5000)};
@@ -323,8 +324,8 @@ window.tracker = (() => {
 
   function answers(slot,session) {
     const {id,ask,reply} = session;
-    const app = canUsePane(session) ? undefined : session.app ?? 'Orca';
-    const key = JSON.stringify([id,app,reply,ask?.question,ask?.answers,editing?.id===id]);
+    const app = canAnswer(session) ? undefined : session.app ?? 'Orca';
+    const key = JSON.stringify([id,app,session.answerTo,reply,ask?.question,ask?.answers,editing?.id===id]);
     if (slot.key === key) return;
     target(slot,key);
     slot.replaceChildren();
@@ -338,7 +339,7 @@ window.tracker = (() => {
       return;
     }
     const start = () => {
-      editing = {id,reply};
+      editing = {id,reply,target:session.answerTo};
       keepOpen();
       setTyping(true);
       draw();
@@ -557,7 +558,7 @@ window.tracker = (() => {
 
   function photo(node, session) {
     const {id,title,picture,ask,reply,atMenu,app,appIcon} = session;
-    target(node,JSON.stringify([id,app,session.page,ask && reply,ask?.question,ask?.answers]));
+    target(node,JSON.stringify([id,app,session.answerTo,session.page,ask && reply,ask?.question,ask?.answers]));
     const [frame,where,q,said,slot,page] = ['.photo','.in','.q','.said','.ans','.pg'].map(selector => node.querySelector(selector));
     const hit = node.querySelector('.hit');
     hit.ariaLabel = 'Open '+title;
@@ -569,10 +570,10 @@ window.tracker = (() => {
     }
     write(frame.cover.firstChild,title);
     // Without another app it is in Orca. An empty one isn't known.
-    const inside = app ?? 'Orca';
-    if (where.app !== inside || where.icon !== appIcon) {
-      where.replaceChildren(...inside ? [image(appIcon,''),make('span','','in '+inside)] : []);
-      where.app = inside;
+    const inside = app ?? 'Orca', label = [session.agent,inside && 'in '+inside].filter(Boolean).join(' ');
+    if (where.app !== label || where.icon !== appIcon) {
+      where.replaceChildren(...label ? [image(appIcon,''),make('span','',label)] : []);
+      where.app = label;
       where.icon = appIcon;
     }
     node.querySelector('.bin').ariaLabel = 'Remove '+title;
@@ -1105,14 +1106,14 @@ window.tracker = (() => {
     state = !hidden.size ? next : {...next,threads:next.threads.map(t => ({
       ...t,sessions:t.sessions.filter(s => !hidden.has(s.id))
     })).filter(t => t.sessions.length)};
-    if (pending && state.threads.some(t => t.sessions.some(s => s.id === pending.reply.id && s.open && !canUsePane(s)))) cancel();
+    if (pending && state.threads.some(t => t.sessions.some(s => s.id === pending.reply.id && s.open && (!canAnswer(s) || s.answerTo !== pending.reply.target)))) cancel();
     if (confirming && !state.threads.some(t => t.key === confirming.key && shown(t)?.id === confirming.session.id && canUsePane(shown(t)))) {
       confirming = null;
       if (at) pointer(at.x,at.y);
     }
     if (editing && !state.threads.some(t => {
       const s = shown(t);
-      return s?.id === editing.id && canUsePane(s) && s.reply === editing.reply && s.ask && !s.ask.answers.length;
+      return s?.id === editing.id && canAnswer(s) && s.answerTo === editing.target && s.reply === editing.reply && s.ask && !s.ask.answers.length;
     })) stopEditing();
     if (state.problem) { entered = null; closeFind(); closeCard(); overRow = false; }
     if (state.here === going?.project) going = null;

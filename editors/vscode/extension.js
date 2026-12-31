@@ -1,6 +1,6 @@
 // Each window listens on a socket of its own, in a folder only this user can open. It answers two requests and no others:
 //   {"show": [process numbers], "app": path}          shows the terminal whose shell is one of them
-//   {"resume": session id, "folder": path, "app": path}  runs `claude --resume` in a new terminal, if this window has the folder open
+//   {"resume": session id, "folder": path, "app": path}  runs `claude --resume` or `codex resume` in a new terminal, if this window has the folder open
 // The answer is {"ok": bool, "open": the folder or workspace file of this window}. Nothing here uses the network.
 // Windows has named pipes instead of sockets. A file in the folder holds the name of each, which nobody could guess.
 const vscode = require('vscode');
@@ -61,6 +61,8 @@ function isThis(app) {
 }
 
 function resume(id, cwd) {
+  const codex = typeof id === 'string' && id.startsWith('codex:');
+  if (codex) id = id.slice(6);
   const folders = vscode.workspace.workspaceFolders ?? [];
   if (!vscode.workspace.isTrusted || !isSession(id) || typeof cwd !== 'string' || !path.isAbsolute(cwd)) return false;
   try {
@@ -68,9 +70,9 @@ function resume(id, cwd) {
     if (!fs.statSync(real).isDirectory() || !folders.some(one => one.uri.scheme === 'file' &&
       isInside(cwd, one.uri.fsPath) && isInside(real, fs.realpathSync(one.uri.fsPath)))) return false;
   } catch { return false; }
-  const shellPath = vscode.env.shell, shellArgs = argumentsFor(shellPath, 'claude --resume ' + id);
+  const shellPath = vscode.env.shell, shellArgs = argumentsFor(shellPath, (codex ? 'codex resume ' : 'claude --resume ') + id);
   if (!shellArgs) return false;
-  const terminal = vscode.window.createTerminal({name: 'claude', cwd, shellPath, shellArgs});
+  const terminal = vscode.window.createTerminal({name: codex ? 'codex' : 'claude', cwd, shellPath, shellArgs});
   terminal.show(false);
   return true;
 }
