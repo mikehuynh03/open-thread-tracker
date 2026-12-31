@@ -131,7 +131,7 @@ public func liveSessions(orca: (any Orca)?, claudeSessionsFolder: URL, t3: [Stri
         }
         // So does an editor opened from the pane, with every Claude in it, but it names itself here.
         // Not every one does. Orca's own terminals run in Orca.app or in a helper, Orca Agents.app.
-        guard process.app?.lastPathComponent.hasPrefix("Orca") ?? true, process.environment["TERM_PROGRAM"] == "Orca",
+        guard process.app?.lastPathComponent.lowercased().hasPrefix("orca") ?? true, process.environment["TERM_PROGRAM"] == "Orca",
               let key = process.environment["ORCA_PANE_KEY"], !key.isEmpty else {
             others.append((session, process))
             continue
@@ -160,7 +160,7 @@ public func liveSessions(orca: (any Orca)?, claudeSessionsFolder: URL, t3: [Stri
             isFront: worktree?.isActive == true && tab?.isActive == true && tab?.activeLeafID == leafID)
     }
     let all = live + others.map { session, process in
-        let warp = ["Warp.app", "WarpPreview.app", "Warp Preview.app"].contains(process.app?.lastPathComponent ?? "")
+        let warp = warps.contains(process.app?.lastPathComponent.lowercased() ?? "")
         let link = warp && process.environment["TERM_PROGRAM"] == "WarpTerminal" ? warpLink(process.environment["WARP_FOCUS_URL"]) : nil
         return session.live(at: OtherApp(app: process.app, parents: process.parents, link: link, folder: session.cwd), project: project(of: session.cwd ?? "", among: worktrees))
     } + inT3 + threads.map { Live(sessionID: $0, status: .idle, spot: .app(OtherApp(app: nil, link: $1.link)), project: "") }
@@ -169,12 +169,14 @@ public func liveSessions(orca: (any Orca)?, claudeSessionsFolder: URL, t3: [Stri
     return (all.filter { counts[$0.sessionID] ?? 1 == 1 }, worktrees, running, closedInT3.filter { counts[$0] == 1 })
 }
 
+private let warps: Set = ["warp.app", "warppreview.app", "warp preview.app", "warp", "warp-terminal", "warp-terminal-preview", "warp.exe"]
+
 /// Nil when the session has ended. Its file can be left behind, with a number that now belongs to another Claude.
 private func find(_ session: Running, _ process: (Int32) throws -> ClaudeProcess?) throws -> ClaudeProcess? {
     guard let process = try process(session.pid) else { return nil }
     guard let text = session.procStart else { return process }
     guard let start = startTime(text) else { throw LiveSessionsError.unreadable }
-    return start == process.startedAt ? process : nil
+    return isSameStart(start, process.startedAt) ? process : nil
 }
 
 func leaf(_ paneKey: String) -> String { String(paneKey.split(separator: ":").last ?? "") }
@@ -215,8 +217,30 @@ private func readRunning(_ file: URL) -> Running? {
     return read()
 }
 
-/// Claude and `ps` write a start time the same way: `Thu Dec  3 18:40:36 2026`, here always in UTC.
+/// The variables of a Claude that are kept.
+let keptVariables: Set = ["TERM_PROGRAM", "ORCA_PANE_KEY", "WARP_FOCUS_URL"]
+
+/// Claude writes when it started the way each system says it.
 private func startTime(_ text: String) -> Date? {
+    #if os(macOS)
+    writtenTime(text)
+    #else
+    startTime(ticks: text)
+    #endif
+}
+
+private func isSameStart(_ one: Date, _ other: Date) -> Bool {
+    #if os(Windows)
+    // Claude's is cut off at a millionth of a second.
+    abs(one.timeIntervalSince(other)) < 0.001
+    #else
+    one == other
+    #endif
+}
+
+#if os(macOS)
+/// Claude and `ps` write a start time the same way: `Thu Dec  3 18:40:36 2026`, here always in UTC.
+private func writtenTime(_ text: String) -> Date? {
     var parts = tm()
     guard strptime(text, "%a %b %e %H:%M:%S %Y", &parts) != nil else { return nil }
     return Date(timeIntervalSince1970: TimeInterval(timegm(&parts)))
@@ -237,7 +261,7 @@ public func claudeProcess(pid: Int32) throws -> ClaudeProcess? {
 /// One line of `ps`: terminal, state, start time in five words, command, variables.
 public func parseProcess(_ line: String) throws -> ClaudeProcess? {
     let columns = line.split(separator: " ", maxSplits: 7)
-    guard columns.count == 8, let start = startTime(columns[2...6].joined(separator: " ")) else { throw LiveSessionsError.unreadable }
+    guard columns.count == 8, let start = writtenTime(columns[2...6].joined(separator: " ")) else { throw LiveSessionsError.unreadable }
     let command = columns[7].trimmingCharacters(in: .whitespacesAndNewlines)
     guard command.prefix(while: { $0 != " " }).split(separator: "/").last == "claude" else { return nil }
     return ClaudeProcess(environment: environment(in: command), tty: String(columns[0]), isForeground: columns[1].contains("+"), startedAt: start)
@@ -251,7 +275,7 @@ private func environment(in command: String) -> [String: String] {
     var name: String?
     for word in words.dropFirst() {
         if let start = word.prefixMatch(of: #/([A-Za-z_][A-Za-z0-9_]*)=/#) {
-            name = ["TERM_PROGRAM", "ORCA_PANE_KEY", "WARP_FOCUS_URL"].contains(start.1) ? String(start.1) : nil
+            name = keptVariables.contains(String(start.1)) ? String(start.1) : nil
             if let name { found[name] = String(word[start.range.upperBound...]) }
         } else if let name {
             found[name]! += " \(word)"
@@ -259,6 +283,7 @@ private func environment(in command: String) -> [String: String] {
     }
     return found
 }
+#endif
 
 /// Like `claudeProcess`, but it asks `ps` only once about each process. Its variables never change, and starting `ps` for every
 /// session in every pass took a third of the work.
@@ -289,6 +314,7 @@ public final class ProcessReader: Sendable {
     }
 }
 
+#if os(macOS)
 private func kernelInfo(_ pid: Int32) throws -> (startedAt: Date, isForeground: Bool)? {
     var info = kinfo_proc()
     var size = MemoryLayout<kinfo_proc>.stride
@@ -298,3 +324,4 @@ private func kernelInfo(_ pid: Int32) throws -> (startedAt: Date, isForeground: 
     if size == 0 { return nil }
     return (Date(timeIntervalSince1970: TimeInterval(info.kp_proc.p_un.__p_starttime.tv_sec)), info.kp_eproc.e_tpgid == info.kp_eproc.e_pgid)
 }
+#endif

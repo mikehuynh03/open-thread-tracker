@@ -1,9 +1,12 @@
 import Foundation
-import os
 import Synchronization
+#if canImport(Glibc)
+import Glibc
+#elseif os(Windows)
+import WinSDK
+#endif
 
-/// Read it with `log show --predicate 'subsystem == "io.github.mikehuynh03.open-thread-tracker"'`. No words of a session go in here.
-private let log = Logger(subsystem: "io.github.mikehuynh03.open-thread-tracker", category: "refresh")
+private let log = Log(category: "refresh")
 
 /// Reads Claude's files, and Orca if it runs, again and again, and turns them into what the page draws.
 /// It has a queue of its own, so its passes wait for programs and disks off the main thread, and never run two at a time.
@@ -27,12 +30,27 @@ public actor Refresher {
         let size: Int64
         let changedAt: Date
 
+        /// Linux and Windows set the time in steps of a few milliseconds. Something that comes right after a look can leave it as it was.
+        var isSettled: Bool { abs(Date.now.timeIntervalSince(changedAt)) > 0.05 }
+
         /// Straight from the disk. A URL that is kept would give the values it had before.
         init?(_ file: URL) {
+            #if os(Windows)
+            var info = WIN32_FILE_ATTRIBUTE_DATA()
+            guard nativePath(file).withCString(encodedAs: UTF16.self, { GetFileAttributesExW($0, GetFileExInfoStandard, &info) }) else { return nil }
+            size = Int64(info.nFileSizeHigh) << 32 | Int64(info.nFileSizeLow)
+            changedAt = date(info.ftLastWriteTime)
+            #else
             var info = stat()
             guard stat(file.path, &info) == 0 else { return nil }
-            size = info.st_size
-            changedAt = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9)
+            size = Int64(info.st_size)
+            #if os(macOS)
+            let changed = info.st_mtimespec
+            #else
+            let changed = info.st_mtim
+            #endif
+            changedAt = Date(timeIntervalSince1970: Double(changed.tv_sec) + Double(changed.tv_nsec) / 1e9)
+            #endif
         }
     }
     /// One project's transcripts, and what the folder's own stamp was before they were listed. A new file changes that.
@@ -132,7 +150,7 @@ public actor Refresher {
             lookedAt = nil
             shown.withLock { $0.hasFailed = true }
             let took = uptime() - start
-            log.error("a pass failed after \(took, format: .fixed(precision: 2)) s: \(name(of: error), privacy: .public)")
+            log.error("a pass failed after \(String(format: "%.2f", took)) s: \(name(of: error))")
         }
         return current(orcaIsRunning: orcaIsRunning)
     }
@@ -156,7 +174,7 @@ public actor Refresher {
             if !shown.isGrey, isOrcaGone || isLate {
                 shown.isGrey = true
                 let (good, tried) = (now - shown.lastGood, now - (shown.triedAt ?? now))
-                log.error("grey: \(isOrcaGone ? "Orca isn't running" : "no good pass", privacy: .public), \(good, format: .fixed(precision: 1)) s since the last good one, trying for \(tried, format: .fixed(precision: 1)) s")
+                log.error("grey: \(isOrcaGone ? "Orca isn't running" : "no good pass"), \(String(format: "%.1f", good)) s since the last good one, trying for \(String(format: "%.1f", tried)) s")
             }
             let state = shown.state?.without(Set(shown.hidden.keys))
             guard shown.isGrey else { return state }
@@ -279,7 +297,7 @@ public actor Refresher {
             let count = (self.unsure[pid] ?? 0) + 1
             unsure[pid] = count
             if let id = id ?? sessionOf[pid] { untold.insert(id) } else { isUnnamed = true }
-            if count <= 3 { log.error("process \(pid) can't be told, \(count) times now: \(name(of: error), privacy: .public)") }
+            if count <= 3 { log.error("process \(pid) can't be told, \(count) times now: \(name(of: error))") }
         }
         sessionOf = sessionOf.filter { unsure[$0.key] != nil }.merging(running) { $1 }
         // Without a name it can't be left out, and it would look closed.
@@ -305,10 +323,10 @@ public actor Refresher {
         var changed: [URL: Folder] = [:]
         for project in isFull ? try claudeFiles(in: projects) : Array(folders.keys) {
             let stamp = Stamp(project)
-            if !isFull, let known = folders[project], known.stamp == stamp {
+            if !isFull, let known = folders[project], stamp != nil, known.stamp == stamp {
                 files += ranAt.keys.compactMap { known.files[$0] }
             } else if let inside = try? sessionFiles(in: project) {
-                changed[project] = Folder(stamp: stamp, files: inside)
+                changed[project] = Folder(stamp: stamp?.isSettled == true ? stamp : nil, files: inside)
                 files += inside.values
             } else if (try? project.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) != true {
                 // A plain file between the folders hides nothing.
@@ -323,7 +341,7 @@ public actor Refresher {
             shown.withLock { $0.files = paths }
             gone = Set(transcripts.keys).subtracting(folders.values.flatMap(\.files.values))
         }
-        projectsStamp = stamp
+        projectsStamp = stamp?.isSettled == true ? stamp : nil
         lookedAt = !isReadable ? nil : isFull ? now : lookedAt
         return (files, gone, isFull && isReadable)
     }

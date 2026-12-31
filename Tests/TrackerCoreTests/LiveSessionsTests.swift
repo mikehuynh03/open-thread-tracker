@@ -44,12 +44,23 @@ private let warp = "warp://session/\(String(repeating: "0a", count: 16))"
 
 private func time(_ second: Int) -> Date { Date(timeIntervalSince1970: 1_772_442_000 + Double(second)) }
 
+/// How Claude writes that a process started then.
+private func written(_ second: Int) -> String {
+    #if os(macOS)
+    "Mon Mar  2 09:00:\(String(format: "%02d", second)) 2026"
+    #elseif os(Windows)
+    localTicks(time(second))
+    #else
+    String(1_772_442_000 + second)
+    #endif
+}
+
 private func live(_ running: [Running], orca: FixtureOrca? = FixtureOrca(), unreadable: [Int32] = [], t3: [String: T3Thread] = [:]) throws -> [Live] {
     let folder = FileManager.default.temporaryDirectory.appending(path: "tracker-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     for one in running {
         var row: [String: Any] = ["pid": one.pid, "sessionId": "session-\(one.pid)", "status": one.status, "kind": one.kind, "entrypoint": one.entrypoint,
-                                  "cwd": "/Users/sample/Work/garden", "procStart": "Mon Mar  2 09:00:\(String(format: "%02d", one.startInFile ?? one.start)) 2026", "peerFeatures": ["x"]]
+                                  "cwd": "/Users/sample/Work/garden", "procStart": written(one.startInFile ?? one.start), "peerFeatures": ["x"]]
         row["waitingFor"] = one.waitingFor
         try JSONSerialization.data(withJSONObject: row).write(to: folder.appending(path: "\(one.pid).json"))
     }
@@ -58,7 +69,7 @@ private func live(_ running: [Running], orca: FixtureOrca? = FixtureOrca(), unre
     return try liveSessions(orca: orca, claudeSessionsFolder: folder, t3: t3, now: time(100)) { pid in
         guard let one = running.first(where: { $0.pid == pid }), let pane = one.pane else { return nil }
         return ClaudeProcess(environment: ["ORCA_PANE_KEY": pane, "TERM_PROGRAM": one.program, "WARP_FOCUS_URL": warp], tty: one.tty, isForeground: one.isForeground, startedAt: time(one.start),
-                             app: URL(filePath: one.app ?? (one.program == "Orca" ? "/Applications/Orca.app" : "/Applications/Zed.app")), parents: [one.pid, 5])
+                             app: URL(filePath: one.app ?? (one.program == "Orca" ? "/Applications/Orca.app" : zed)), parents: [one.pid, 5])
     }.live.sorted { $0.sessionID < $1.sessionID }
 }
 
@@ -150,7 +161,7 @@ private func thread(_ name: String, isOpen: Bool = true) -> T3Thread {
 }
 
 @Test func inheritedOrcaVariablesDoNotTurnAnEditorIntoAPane() throws {
-    let editor = Running(pid: 11, pane: "tab-1:leaf-1", app: "/Applications/Zed.app")
+    let editor = Running(pid: 11, pane: "tab-1:leaf-1", app: zed)
     #expect(try live([editor]).first?.otherApp?.name == "Zed")
     #expect(try live([editor], orca: nil).first?.otherApp?.name == "Zed")
 }
@@ -206,7 +217,7 @@ private func thread(_ name: String, isOpen: Bool = true) -> T3Thread {
     try Data("{\"pid\":".utf8).write(to: file)
     Thread.detachNewThread {
         Thread.sleep(forTimeInterval: 0.01)
-        try? Data(#"{"pid":11,"sessionId":"session-11","kind":"interactive","entrypoint":"cli","procStart":"Mon Mar  2 09:00:00 2026"}"#.utf8).write(to: file, options: .atomic)
+        try? Data(#"{"pid":11,"sessionId":"session-11","kind":"interactive","entrypoint":"cli","procStart":"\#(written(0))"}"#.utf8).write(to: file, options: .atomic)
     }
     let found = try liveSessions(orca: FixtureOrca(), claudeSessionsFolder: folder) { _ in
         ClaudeProcess(environment: ["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Orca"], tty: "ttys001", isForeground: true, startedAt: time(0), app: URL(filePath: "/Applications/Orca.app"))
@@ -245,6 +256,7 @@ private func thread(_ name: String, isOpen: Bool = true) -> T3Thread {
     #expect(read.map(\.waitingFor) == [reason, nil])
 }
 
+#if os(macOS)
 @Test func processIsReadFromPs() throws {
     let start = "ttys009  S+   Mon Mar  2 09:00:05 2026     "
     let read = try #require(try parseProcess(start + "claude --plugin-dir /Users/sample/Library/Application Support/x say ORCA_PANE_KEY=fake:one HOME=/Users/sample TERM_PROGRAM=Some Terminal ORCA_PANE_KEY=tab-1:leaf-1 WARP_FOCUS_URL= SECRET=1\n"))
@@ -255,14 +267,18 @@ private func thread(_ name: String, isOpen: Bool = true) -> T3Thread {
     #expect(read.environment == ["ORCA_PANE_KEY": "tab-1:leaf-1", "TERM_PROGRAM": "Some Terminal", "WARP_FOCUS_URL": ""])
     #expect(try parseProcess("??       Ss   Mon Mar 12 09:00:05 2026     /Users/sample/.local/bin/claude A=1")?.isForeground == false)
 }
+#endif
 
 @Test func anotherProgramOrNoneIsNotClaude() throws {
+    #if os(macOS)
     #expect(try parseProcess("ttys009  S+   Mon Mar  2 09:00:05 2026     node server.js ORCA_PANE_KEY=tab-1:leaf-1") == nil)
+    #expect(throws: LiveSessionsError.unreadable) { try parseProcess("claude A=1") }
+    #endif
     #expect(try claudeProcess(pid: ProcessInfo.processInfo.processIdentifier) == nil)
     #expect(try claudeProcess(pid: 99_998) == nil)
-    #expect(throws: LiveSessionsError.unreadable) { try parseProcess("claude A=1") }
 }
 
+#if os(macOS)
 @Test func eachProcessIsLookedUpOnceUntilItEnds() throws {
     let asked = Mutex<[Int32]>([])
     let reader = ProcessReader { pid in
@@ -284,6 +300,7 @@ private func thread(_ name: String, isOpen: Bool = true) -> T3Thread {
     sleeper.waitUntilExit()
     #expect(try reader.process(pid) == nil)
 }
+#endif
 
 @Test func aProcessThatIsNotClaudeIsAskedAboutAgain() throws {
     let asked = Mutex(0)
@@ -310,8 +327,8 @@ private func running(with more: String) throws -> Set<String> {
 
 @Test func aClaudeWithoutAPaneOfItsOwnCountsAsRunning() throws {
     #expect(try running(with: #"{"pid":14,"sessionId":"b","kind":"bg","entrypoint":"cli"}"#) == ["a", "b"])
-    #expect(try running(with: #"{"pid":14,"sessionId":"b","kind":"interactive","entrypoint":"sdk-cli","procStart":"Mon Mar  2 09:00:00 2026"}"#) == ["a", "b"])
-    #expect(try running(with: #"{"pid":14,"sessionId":"b","kind":"bg","entrypoint":"cli","procStart":"Mon Mar  2 09:00:07 2026"}"#) == ["a"], "its number belongs to another now")
+    #expect(try running(with: #"{"pid":14,"sessionId":"b","kind":"interactive","entrypoint":"sdk-cli","procStart":"\#(written(0))"}"#) == ["a", "b"])
+    #expect(try running(with: #"{"pid":14,"sessionId":"b","kind":"bg","entrypoint":"cli","procStart":"\#(written(7))"}"#) == ["a"], "its number belongs to another now")
     #expect(try running(with: #"{"pid":13,"sessionId":"b","kind":"bg","entrypoint":"cli","procStart":"soon"}"#) == ["a"])
 }
 

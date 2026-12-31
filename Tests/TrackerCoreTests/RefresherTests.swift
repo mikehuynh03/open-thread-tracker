@@ -1,10 +1,12 @@
-import CoreGraphics
 import Foundation
-import ImageIO
 import Synchronization
 import Testing
 import TrackerCore
+#if os(macOS)
+import CoreGraphics
+import ImageIO
 import UniformTypeIdentifiers
+#endif
 
 private let start = Date(timeIntervalSince1970: 1_772_442_000)
 
@@ -62,7 +64,7 @@ private struct Garden {
         refresher = Refresher(orca: orca, claude: folder.appending(path: "claude"), memory: memory, pictures: folder.appending(path: "data/pictures"),
                               lavish: folder.appending(path: "lavish"), t3: T3Threads(home: t3.home),
                               process: { pid in ClaudeProcess(environment: ["ORCA_PANE_KEY": "t:\(pid)", "TERM_PROGRAM": pid < 9 ? "Orca" : "zed"], tty: "tty\(pid)", isForeground: true, startedAt: start,
-                                                               app: URL(filePath: pid < 9 ? "/Applications/Orca.app" : "/Applications/Zed.app")) },
+                                                               app: URL(filePath: pid < 9 ? "/Applications/Orca.app" : zed)) },
                               clock: { [orca] in orca.desk.withLock { $0.now } },
                               uptime: { [orca] in orca.desk.withLock { $0.now.timeIntervalSince(start) - $0.asleep } })
     }
@@ -346,12 +348,12 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
     #expect(session.app == "Zed")
     #expect(session.ask?.question == "Plant it?")
     #expect(garden.orca.desk.withLock { $0.calls } == 0)
-    #expect(try garden.onDisk.app == ["a": "/Applications/Zed.app"])
+    #expect(try garden.onDisk.app == ["a": zed])
     try FileManager.default.removeItem(at: garden.folder.appending(path: "claude/sessions/9.json"))
     let closed = try #require(await garden.pass(orcaIsRunning: false)?.threads.first?.sessions.first)
     #expect((closed.open, closed.canReopen, closed.app) == (false, true, nil))
     // The app it was in is remembered, until it runs in Orca.
-    #expect(try garden.onDisk.app == ["a": "/Applications/Zed.app"])
+    #expect(try garden.onDisk.app == ["a": zed])
     try garden.open(1, "a")
     #expect(await garden.pass()?.threads.first?.sessions.first?.app == nil)
     #expect(try garden.onDisk.app == [:])
@@ -405,7 +407,7 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
     try garden.write("a", (0, true, "Dig"))
     let row = try #require(await garden.pass(orcaIsRunning: false)?.threads.first?.sessions.first)
     #expect(row.title == "Dig" && row.line == nil)
-    #expect(try garden.onDisk == Saved(app: ["a": "/Applications/Zed.app"]))
+    #expect(try garden.onDisk == Saved(app: ["a": zed]))
 }
 
 @Test func twoTranscriptsOfOneSessionUseTheLatestOnly() async throws {
@@ -607,11 +609,16 @@ private func remembered(_ ids: String...) -> Saved {
 @Test func aSessionThatComesBackHasItsPictureAgain() async throws {
     let garden = try Garden()
     func addPicture(to id: String, width: Int) throws {
+        #if os(macOS)
         let context = CGContext(data: nil, width: width, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         let png = NSMutableData(), file = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil)!
         CGImageDestinationAddImage(file, context.makeImage()!, nil)
         CGImageDestinationFinalize(file)
+        #else
+        // Only its head is read here.
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, UInt8(width >> 8), UInt8(width & 255), 0, 0, 1, 44, 8, 2, 0, 0, 0, 0])
+        #endif
         let line = #"{"type":"user","timestamp":"2026-03-02T09:00:06.000Z","entrypoint":"cli","cwd":"/g","message":{"content":[{"type":"image","source":{"type":"base64","data":"\#((png as Data).base64EncodedString())"}}]}}"# + "\n"
         try (Data(contentsOf: garden.transcript(id)) + Data(line.utf8)).write(to: garden.transcript(id))
     }

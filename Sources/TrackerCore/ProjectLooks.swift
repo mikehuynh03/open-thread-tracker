@@ -1,5 +1,12 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 
 public struct ProjectLook: Equatable, Sendable {
     public let colour, ink, tile, letter: String
@@ -10,12 +17,34 @@ public struct ProjectLook: Equatable, Sendable {
 /// and copied in the same pass without reading its bytes twice.
 final class ProjectIcons {
     private struct Icon {
-        let inode: ino_t
-        let changed: timespec
+        let stamp: Stamp
         let hash: String
         var data: Data?
 
         func name(for file: URL) -> String { "\(hash.prefix(32)).\(file.pathExtension.lowercased())" }
+    }
+    private struct Stamp: Equatable {
+        #if os(Windows)
+        // There is no time of the last change to anything here, only that of the last write.
+        let file: Refresher.Stamp
+        init?(_ file: URL) {
+            guard let stamp = Refresher.Stamp(file) else { return nil }
+            self.file = stamp
+        }
+        #else
+        let inode: UInt64
+        let seconds, nanoseconds: Int
+        init?(_ file: URL) {
+            var info = stat()
+            guard stat(file.path, &info) == 0 else { return nil }
+            #if os(macOS)
+            let changed = info.st_ctimespec
+            #else
+            let changed = info.st_ctim
+            #endif
+            (inode, seconds, nanoseconds) = (UInt64(info.st_ino), changed.tv_sec, changed.tv_nsec)
+        }
+        #endif
     }
     private var known: [URL: Icon] = [:]
     private var used: Set<URL> = []
@@ -25,11 +54,9 @@ final class ProjectIcons {
 
     private func load(_ file: URL, copyingTo folder: URL? = nil) -> Icon? {
         // An editor can replace a file while preserving its size and modification date.
-        var info = stat()
-        guard stat(file.path, &info) == 0 else { return nil }
+        guard let stamp = Stamp(file) else { return nil }
         used.insert(file)
-        if let icon = known[file], icon.inode == info.st_ino,
-           icon.changed.tv_sec == info.st_ctimespec.tv_sec, icon.changed.tv_nsec == info.st_ctimespec.tv_nsec {
+        if let icon = known[file], icon.stamp == stamp {
             if let folder, icon.data == nil {
                 let copy = folder.appending(path: icon.name(for: file))
                 if FileManager.default.fileExists(atPath: copy.path) { return icon }
@@ -37,7 +64,7 @@ final class ProjectIcons {
         }
         guard let data = try? read(file) else { return nil }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        let icon = Icon(inode: info.st_ino, changed: info.st_ctimespec, hash: hash, data: data)
+        let icon = Icon(stamp: stamp, hash: hash, data: data)
         known[file] = icon
         return icon
     }
@@ -119,9 +146,9 @@ public struct LavishProjects {
 /// The main folder of the repo that `folder` is in, or the folder itself outside of one. Nil when it is gone.
 func checkout(_ folder: String) -> URL? {
     let cwd = URL(filePath: folder, directoryHint: .isDirectory).resolvingSymlinksInPath()
-    guard folder.hasPrefix("/"), (try? cwd.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+    guard isAbsolute(folder), (try? cwd.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
     var root = cwd
-    while root.path != "/" {
+    while root.pathComponents.count > 1 {
         let git = root.appending(path: ".git")
         var directory: ObjCBool = false
         if FileManager.default.fileExists(atPath: git.path, isDirectory: &directory) {
@@ -141,7 +168,7 @@ private func icon(_ path: String?, folder: String, icons: ProjectIcons) -> URL? 
     func regular(_ url: URL) -> Bool {
         ["svg", "png", "ico"].contains(url.pathExtension.lowercased()) && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
     }
-    if let path, path.hasPrefix("/") {
+    if let path, isAbsolute(path) {
         let file = URL(filePath: path)
         if regular(file) { return file }
     }

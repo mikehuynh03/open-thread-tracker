@@ -42,6 +42,7 @@ private struct Desk {
     #expect(pages.open() == [])
 }
 
+#if os(macOS)
 /// Stands in for `lx.sh`: writes down its arguments and its PATH, one per line.
 private func script(exit: Int = 0) throws -> String {
     let path = FileManager.default.temporaryDirectory.appending(path: "tracker-lx-\(UUID().uuidString)").path
@@ -84,3 +85,4 @@ private func withListener(_ work: (Int) throws -> Void) throws -> Int {
     let broken = try script(exit: 1)
     #expect(throws: (any Error).self) { try lavishAddress(of: "/g/beds.html", port: free, command: ["bash", broken]) }
 }
+#endif

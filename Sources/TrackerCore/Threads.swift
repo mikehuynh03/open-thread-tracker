@@ -85,13 +85,13 @@ private func state(of facts: Facts, status: ClaudeStatus?, nextStartedAt: Date?,
 
 /// Orca's name for it, else that of the repo's folder, also from deeper inside and from another worktree of it.
 func project(of cwd: String, among worktrees: [OrcaWorktree]) -> String {
-    closestWorktrees(to: cwd, among: worktrees).first?.project ?? (checkout(cwd)?.path ?? cwd).split(separator: "/").last.map(String.init) ?? cwd
+    closestWorktrees(to: cwd, among: worktrees).first?.project ?? folders(in: checkout(cwd)?.path ?? cwd).last.map(String.init) ?? cwd
 }
 
 /// The worktrees with the longest path around `cwd`. There can be more than one, because Orca lets workspaces share a path.
 func closestWorktrees(to cwd: String, among worktrees: [OrcaWorktree]) -> [OrcaWorktree] {
-    let folders = cwd.split(separator: "/")
-    let around = worktrees.filter { folders.starts(with: $0.path.split(separator: "/")) }
+    let inside = folders(in: cwd)
+    let around = worktrees.filter { inside.starts(with: folders(in: $0.path), by: isSameFolder) }
     let longest = around.map(\.path.count).max()
     return around.filter { $0.path.count == longest }
 }

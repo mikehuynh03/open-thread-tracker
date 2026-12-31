@@ -1,3 +1,4 @@
+#if os(macOS)
 import CoreGraphics
 import Testing
 import TrackerCore
@@ -93,3 +94,4 @@ func noFractionTakesARoomOverTheEdgeOfThePage(screen: CGRect, visible: CGRect) {
     let mostlyMain = CGRect(x: 200, y: -200, width: 1000, height: 800)
     #expect(screenIndex(orcaWindow: mostlyMain, screens: [main, laptop]) == 0)
 }
+#endif

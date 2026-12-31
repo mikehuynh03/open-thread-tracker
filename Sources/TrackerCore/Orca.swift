@@ -122,11 +122,27 @@ public enum OrcaError: Error, Equatable {
 }
 
 public struct OrcaCLI: Orca {
-    private let path: String
+    private let path: @Sendable () -> String?
 
-    public init(path: String = "/Applications/Orca.app/Contents/Resources/bin/orca") {
-        self.path = path
+    #if os(macOS)
+    public init(path: String = "/Applications/Orca.app/Contents/Resources/bin/orca") { self.path = { path } }
+    #else
+    public init(path: String) { self.path = { path } }
+
+    /// The command that comes with the Orca that runs. There is no one place for it.
+    public init(beside program: @escaping @Sendable () -> String?) {
+        path = {
+            program().map { program in
+                let bin = URL(filePath: program).deletingLastPathComponent().appending(path: "resources/bin")
+                #if os(Windows)
+                return nativePath(bin.appending(path: "orca.exe"))
+                #else
+                return bin.appending(path: "orca-ide").path
+                #endif
+            }
+        }
     }
+    #endif
 
     public func worktrees() throws -> [OrcaWorktree] {
         struct Result: Decodable {
@@ -248,6 +264,7 @@ public struct OrcaCLI: Orca {
     private func selector(_ worktree: String) -> String { worktree.hasPrefix("folder:") ? worktree : "id:\(worktree)" }
 
     private func call<Result: Decodable>(_ type: Result.Type, _ arguments: [String], timeout: TimeInterval = 5) throws -> Result {
+        guard let path = path() else { throw OrcaError.unreadable }
         let answer = try runCommand(path, arguments + ["--json"], timeout: timeout).output
         if let refusal = try? JSONDecoder().decode(Refusal.self, from: answer) {
             throw refusal.error.isUnsent ? OrcaError.unsent(refusal.error.code) : .refused(refusal.error.code)

@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(SQLite3)
 import SQLite3
+#else
+import SwiftToolchainCSQLite
+#endif
 import Synchronization
 
 /// A Claude session that T3 Code keeps as one of its threads.
@@ -34,7 +38,7 @@ public final class T3Threads: Sendable {
     func current() -> [String: T3Thread]? {
         let database = folder.appending(path: "statev2.sqlite")
         return known.withLock { known in
-            guard let stamp = Refresher.Stamp(database) else { return errno == ENOENT ? [:] : nil }
+            guard let stamp = Refresher.Stamp(database) else { return FileManager.default.fileExists(atPath: database.path) ? nil : [:] }
             let log = URL(filePath: database.path + "-wal"), id = folder.appending(path: "environment-id")
             let stamps = [stamp, Refresher.Stamp(log), Refresher.Stamp(id)]
             if stamps == known.stamps { return known.threads }

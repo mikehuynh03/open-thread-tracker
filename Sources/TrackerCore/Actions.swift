@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ActionError: Error, Equatable {
-    case busy, moved, askChanged, promptNotEmpty, notReady, nothingToSend, notConfirmed, folderGone, noWorkspace, changed, unchecked, closedAlready, pageNotOpened, outOfSight, copied, copyFailed, unknownApp, notShown, unreadable, orca(String)
+    case busy, moved, askChanged, promptNotEmpty, notReady, nothingToSend, notConfirmed, folderGone, noWorkspace, changed, unchecked, closedAlready, pageNotOpened, outOfSight, copied, copyFailed, unknownApp, notShown, cannotRaise, unreadable, orca(String)
 
     /// What the row says about it.
     public var message: String {
@@ -24,6 +24,7 @@ public enum ActionError: Error, Equatable {
         case .copyFailed: "Couldn't copy the command."
         case .unknownApp: "Can't tell which app it runs in."
         case .notShown: "Its app didn't open."
+        case .cannotRaise: "This desktop won't let the tracker switch windows."
         case .unreadable: "Can't read Claude."
         case .orca: "Orca couldn't do that."
         }
@@ -198,7 +199,7 @@ public actor Actions {
             if saved.app[id] != nil || saved.worktree[id] == nil || !hasOrca() { return try await resume(tapped, in: saved.app[id]) }
             let worktree = try worktreeToReopen(tapped.facts, among: worktrees, last: saved.worktree[id])
             do {
-                _ = try orca.create(worktree: worktree.id, command: "cd \(quoted(tapped.facts.cwd)) && claude --resume \(quoted(id))",
+                _ = try orca.create(worktree: worktree.id, command: resumeCommand(id, in: tapped.facts.cwd),
                                     title: saved.tabName[id] ?? thread.name)
             } catch where mayHaveWorked(error) {}
             unconfirmed[id] = clock()
@@ -215,8 +216,8 @@ public actor Actions {
     private func show(_ tapped: Session, at place: OtherApp, withPage: Bool, page: String?) async throws {
         guard place.app != nil || place.link != nil else { throw ActionError.unknownApp }
         unconfirmed[tapped.facts.sessionID] = nil
-        let folder = place.folder.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? tapped.facts.cwd
-        do { try await others.show(place, folder: folder) } catch { throw ActionError.notShown }
+        let folder = place.folder.flatMap { isAbsolute($0) ? $0 : nil } ?? tapped.facts.cwd
+        do { try await others.show(place, folder: folder) } catch ActionError.cannotRaise { throw ActionError.cannotRaise } catch { throw ActionError.notShown }
         // Only Orca says which tab is on show. Here this is the one time it is known that he saw it.
         try memory.change { $0.seenAt[tapped.facts.sessionID] = max(clock(), tapped.facts.lastMessageAt.addingTimeInterval(0.001)) }
         guard withPage else { return }
@@ -226,7 +227,7 @@ public actor Actions {
     private func resume(_ tapped: Session, in app: String?) async throws {
         let id = tapped.facts.sessionID
         try checkFolder(tapped.facts)
-        let command = "cd \(quoted(tapped.facts.cwd)) && claude --resume \(quoted(id))"
+        let command = resumeCommand(id, in: tapped.facts.cwd)
         let started: Bool
         do {
             started = try await others.resume(id, command: command, folder: tapped.facts.cwd, in: app.map { URL(filePath: $0, directoryHint: .isDirectory) })
@@ -456,7 +457,7 @@ func worktreeToReopen(_ facts: Facts, among worktrees: [OrcaWorktree], last: Str
 }
 
 func checkFolder(_ facts: Facts) throws(ActionError) {
-    guard facts.cwd.hasPrefix("/"), facts.cwd.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
+    guard isAbsolute(facts.cwd), facts.cwd.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
           (try? URL(filePath: facts.cwd).resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { throw .folderGone }
     guard !facts.sessionID.isEmpty, !facts.sessionID.hasPrefix("-"), facts.sessionID.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { throw .unreadable }
 }
@@ -485,6 +486,3 @@ private func oneLine(_ text: String) -> String {
 private func mayHaveWorked(_ error: any Error) -> Bool {
     if case OrcaError.unsent = error { false } else { true }
 }
-
-/// One word for the shell, whatever is in it.
-private func quoted(_ text: String) -> String { "'\(text.replacingOccurrences(of: "'", with: "'\\''", options: .literal))'" }

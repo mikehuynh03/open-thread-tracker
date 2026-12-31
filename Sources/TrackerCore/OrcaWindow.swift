@@ -1,3 +1,4 @@
+#if os(macOS)
 import CoreGraphics
 import Foundation
 
@@ -50,3 +51,4 @@ public func tabTop(of window: OrcaWindow?, on screen: CGRect) -> CGFloat? {
     guard let window, window.isOnScreen, window.frame.intersects(screen), 0...60 ~= screen.maxY - window.frame.maxY else { return nil }
     return window.frame.maxY
 }
+#endif

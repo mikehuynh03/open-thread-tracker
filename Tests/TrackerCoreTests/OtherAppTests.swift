@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import TrackerCore
 
+#if os(macOS)
 @Test(arguments: [
     (["/bin/zsh", "/Applications/Zed.app/Contents/MacOS/zed"], "/Applications/Zed.app"),
     (["/bin/zsh", "/Applications/Cursor.app/Contents/Frameworks/Cursor Helper.app/Contents/MacOS/Cursor Helper", "/Applications/Cursor.app/Contents/MacOS/Cursor"], "/Applications/Cursor.app"),
@@ -13,13 +14,16 @@ import Testing
 func theAppIsTheOutermostOneAround(programs: [String], app: String) {
     #expect(appAround(programs)?.path == app)
 }
+#endif
 
+#if os(macOS)
 @Test func tmuxHasNoAppAround() {
     #expect(appAround(["/bin/zsh", "/opt/homebrew/bin/tmux"]) == nil)
     #expect(appAround([]) == nil)
     #expect(OtherApp(app: nil).name == "")
     #expect(OtherApp(app: URL(filePath: "/Applications/Visual Studio Code.app")).name == "Visual Studio Code")
 }
+#endif
 
 @Test func onlyWarpsOwnLinkIsTaken() {
     let id = String(repeating: "0a", count: 16)
@@ -38,6 +42,7 @@ func theAppIsTheOutermostOneAround(programs: [String], app: String) {
     #expect(around.first?.program.hasPrefix("/") == true)
 }
 
+#if os(macOS)
 @Test func anEditorThatTookTheCommandAndDisconnectedIsNotARefusal() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: String(UUID().uuidString.prefix(7)))
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -64,3 +69,4 @@ func theAppIsTheOutermostOneAround(programs: [String], app: String) {
         try editors.resume("11111111-aaaa-4bbb-8ccc-000000000001", folder: "/garden", in: URL(filePath: "/Applications/Code.app"))
     }
 }
+#endif

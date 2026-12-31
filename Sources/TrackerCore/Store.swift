@@ -1,5 +1,8 @@
 import Foundation
 import Synchronization
+#if canImport(Glibc)
+import Glibc
+#endif
 
 /// Where he put the shape: the corner of the page it is closest to, and how far from it. Nil is the place at the top right.
 public struct Place: Codable, Equatable, Sendable {
@@ -129,6 +132,7 @@ public final class Memory: Sendable {
     }
 }
 
+#if !os(Windows)
 /// False when another copy of the app holds `file`. macOS frees it when that copy ends, however it ends.
 public func isOnlyCopy(holding file: URL) -> Bool {
     try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -140,3 +144,4 @@ public func isOnlyCopy(holding file: URL) -> Bool {
     close(lock)
     return !busy
 }
+#endif

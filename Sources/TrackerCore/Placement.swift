@@ -1,3 +1,4 @@
+#if os(macOS)
 import CoreGraphics
 
 /// Orca's tabs, with the line under them. They and the menu bar, which macOS drops over them, stay free.
@@ -26,3 +27,4 @@ public func screenIndex(orcaWindow: CGRect?, screens: [CGRect]) -> Int {
     guard let most = shared.max(), most > 0 else { return 0 }
     return shared.firstIndex(of: most) ?? 0
 }
+#endif

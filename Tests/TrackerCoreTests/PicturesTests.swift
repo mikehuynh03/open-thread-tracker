@@ -1,3 +1,4 @@
+#if os(macOS)
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -117,3 +118,4 @@ func theLimitsThemselvesAreFine(width: Int, height: Int) throws {
     context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
     #expect(pixel[0] > 250)
 }
+#endif

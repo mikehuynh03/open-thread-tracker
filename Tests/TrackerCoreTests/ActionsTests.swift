@@ -169,7 +169,11 @@ private final class StillClock: Clock {
     }
 }
 
-private let zed = "/Applications/Zed.app"
+#if os(macOS)
+let zed = "/Applications/Zed.app"
+#else
+let zed = "/opt/zed/zed-editor"
+#endif
 
 private final class FakeApps: OtherApps {
     let calls = Mutex<[String]>([])
@@ -777,7 +781,7 @@ func aSessionIsReopenedInTheClosestWorktree(worktrees: [(String, String)], last:
     #expect(await garden.actions.open("a") == nil)
     let command = try #require(garden.calls.first?.split(separator: " | ")[1])
     #expect(command.contains("/it'\\''s $HOME"))
-    let ran = try runCommand("/bin/zsh", ["-c", "claude() { print -r -- \"$PWD\" \"$@\" }; \(command)"], timeout: 5)
+    let ran = try runCommand("/bin/bash", ["-c", "claude() { echo \"$PWD\" \"$@\"; }; \(command)"], timeout: 5)
     #expect(String(decoding: ran.output, as: UTF8.self) == "\(folder.path) --resume a\n")
     let editor = try Garden(cwd: folder.path, hasOrca: false)
     #expect(await editor.actions.open("a") == .copied)

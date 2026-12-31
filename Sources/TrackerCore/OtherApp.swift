@@ -1,4 +1,6 @@
+#if os(macOS)
 import Darwin
+#endif
 import Foundation
 
 /// Where a session runs when that isn't Orca.
@@ -19,10 +21,10 @@ public struct OtherApp: Equatable, Sendable {
     }
 
     /// As in the Dock. Empty without an app. T3 Code can also run without one, and opens its threads in whatever shows them.
-    public var name: String { link?.scheme == "t3code" ? "T3 Code" : app.map { $0.deletingPathExtension().lastPathComponent } ?? "" }
+    public var name: String { link?.scheme == "t3code" ? "T3 Code" : app.map(appName) ?? "" }
 }
 
-/// What the Mac does for the sessions that aren't in Orca.
+/// What the computer does for the sessions that aren't in Orca.
 public protocol OtherApps: Sendable {
     /// Shows the session's terminal, or as much of the way there as its app allows.
     func show(_ place: OtherApp, folder: String) async throws
@@ -36,6 +38,9 @@ func warpLink(_ text: String?) -> URL? {
     guard let text, text.wholeMatch(of: #/warp(?:preview)?://session/[0-9a-f]{32}/#) != nil else { return nil }
     return URL(string: text)
 }
+
+#if os(macOS)
+private func appName(_ app: URL) -> String { app.deletingPathExtension().lastPathComponent }
 
 /// An editor can itself have been launched from another terminal. A bundled helper still belongs to its enclosing app.
 func appAround(_ programs: [String]) -> URL? {
@@ -68,3 +73,4 @@ private func program(of pid: Int32) -> String {
     let length = proc_pidpath(pid, &path, UInt32(path.count))
     return String(decoding: path.prefix(Int(max(length, 0))), as: UTF8.self)
 }
+#endif

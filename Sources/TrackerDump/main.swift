@@ -5,9 +5,15 @@ import TrackerCore
 // so a session he has already opened can still say "not opened yet".
 let claude = URL(filePath: NSHomeDirectory()).appending(path: ".claude")
 let now = Date.now
+#if os(macOS)
 let hasOrca = try runCommand("/usr/bin/pgrep", ["-x", "Orca"], timeout: 5).status == 0
+let orca = OrcaCLI()
+#else
+let hasOrca = orcaProgram() != nil
+let orca = OrcaCLI(beside: { orcaProgram()?.program })
+#endif
 let t3 = T3Threads(home: T3Threads.home).all()
-let (live, worktrees, running, closedInT3) = try liveSessions(orca: hasOrca ? OrcaCLI() : nil, claudeSessionsFolder: claude.appending(path: "sessions"), t3: t3, now: now, process: claudeProcess)
+let (live, worktrees, running, closedInT3) = try liveSessions(orca: hasOrca ? orca : nil, claudeSessionsFolder: claude.appending(path: "sessions"), t3: t3, now: now, process: claudeProcess)
 let read = try transcriptFiles(in: claude.appending(path: "projects"), changedSince: now.addingTimeInterval(-60 * 24 * 3600))
     .files.map { (id: $0.deletingPathExtension().lastPathComponent, read: try readFacts($0, after: nil, from: 0)) }
 let open = Set(live.map(\.sessionID))

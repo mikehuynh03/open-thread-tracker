@@ -1,3 +1,4 @@
+#if os(macOS)
 import CoreGraphics
 import Foundation
 import Testing
@@ -97,3 +98,4 @@ private func listed(_ frame: CGRect, owner: String = "Orca", layer: Int = 0, onS
     #expect(!running)
     #expect(searches == 2)
 }
+#endif

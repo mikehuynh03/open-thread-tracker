@@ -1,3 +1,5 @@
+// Elsewhere the desktop app asks the windows itself.
+#if os(macOS)
 import Darwin
 import Foundation
 
@@ -87,3 +89,4 @@ private func exchange(_ line: Data, with path: String) -> Data? {
     }
     return Data()
 }
+#endif

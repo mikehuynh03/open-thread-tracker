@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 
 public struct Reply: Equatable, Sendable {
     public let id: String
@@ -160,6 +163,23 @@ public func readFacts(_ file: URL, after previous: Facts?, from offset: UInt64) 
     return (nil, digest.firstLine ?? lineStart, digest.clear)
 }
 
+private func has(_ words: [UInt8], in line: UnsafeRawBufferPointer) -> Bool {
+    #if os(Windows)
+    guard var start = line.baseAddress else { return false }
+    // Without memmem. `:` is rarer than a quote, and stands at the same place in all of them.
+    let end = start + line.count, colon = words.firstIndex(of: 0x3A)!
+    while let found = memchr(start, 0x3A, end - start) {
+        let at = UnsafeRawPointer(found)
+        if at - line.baseAddress! >= colon, end - at >= words.count - colon, memcmp(at - colon, words, words.count) == 0 { return true }
+        start = at + 1
+    }
+    return false
+    #else
+    guard let start = line.baseAddress else { return false }
+    return memmem(start, line.count, words, words.count) != nil
+    #endif
+}
+
 private struct Digest {
     let file: URL
     var facts: Facts?
@@ -184,7 +204,7 @@ private struct Digest {
 
     mutating func add(_ data: Data, at offset: UInt64) {
         // Most of a transcript is other line types, some of them large.
-        guard data.withUnsafeBytes({ line in Self.wanted.contains { memmem(line.baseAddress, line.count, $0, $0.count) != nil } }),
+        guard data.withUnsafeBytes({ line in Self.wanted.contains { has($0, in: line) } }),
               let line = try? JSONDecoder().decode(Line.self, from: data) else { return }
         if let name = line.customTitle ?? (hasOwnTitle ? nil : line.aiTitle) {
             title = name
