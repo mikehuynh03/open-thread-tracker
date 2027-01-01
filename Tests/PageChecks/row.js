@@ -74,6 +74,13 @@
   const tools = () => [$('.tuck'),$('.find')];
   const ringed = () => isShown(ring) ? $$('.p').find(p => middle(p).every((at,axis) => Math.abs(at-middle(ring)[axis])<.6))?.dataset.pj : null;
   const restOn = async target => { const at = middle(target); tracker.pointer(...at); await wait(600); return at; };
+  // A pull of the row by an icon, to where he lets go.
+  const pullByIcon = (x,y,letGo=true) => {
+    const [clientX,clientY] = middle($('.p'));
+    $('.p').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,detail:1,clientX,clientY}));
+    tracker.drag(x,y);
+    if (letGo) tracker.drop();
+  };
   // ---- part row
   const waits = (key,project,since) => thread(key,[session(key,{state:'needsYou',since,ask:{question:'Water?',answers:['Yes','No']}})],project);
   show([]);
@@ -1697,10 +1704,36 @@
   }
   await leave();
   check('closing returns to the same row',isAt($('.icons'),anchor) && !$('.fan'));
-  const [px,py] = middle($('.p'));
-  $('.p').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,clientX:px,clientY:py}));
-  tracker.drag(120,150);
-  tracker.drop();
+  // At any moment of the motion, not only at its end.
+  const throughout = look => {
+    const moves = document.getAnimations().map(a => [a,a.currentTime]);
+    const seen = [0,40,90,160,230].every(ms => { for (const [a] of moves) { a.pause(); a.currentTime = ms; } return look(); });
+    for (const [a,was] of moves) { a.currentTime = was; a.play(); }
+    return seen;
+  };
+  for (const corner of ['tr','tl']) {
+    pullByIcon(innerWidth/2+(corner==='tr' ? 10 : -70),80); tracker.leave(); await until(atRest); await leave();
+    const rest = box($('.icons')), at = rest.x+rest.width/2;
+    check(corner+': it hangs there, in the middle',!!$('.shape.left')===(corner==='tl') && last('place').corner===corner);
+    for (const project of ['garden','pond','garden']) {
+      const icon = $('.p[data-pj='+project+']');
+      point(icon); await until(() => $('.fan') && icon.ariaExpanded==='true');
+      check(corner+': '+project+' is around the icons from the start',throughout(() => isAt($('.icons'),rest) && Math.abs(middle($('.fan'))[0]-at)<1
+        && box(surface).left<=rest.left-8.9 && box(surface).right>=rest.right+8.9));
+      // WebKit would drop the other motions of the surface, and its size would jump ahead of its place.
+      check(corner+': the surface animates no property of its own',surface.getAnimations().every(a => !a.transitionProperty?.startsWith('--')));
+      await arrived();
+    }
+    const photos = $('.fan'), was = box(photos).x;
+    tracker.leave(); await until(() => photos.inert);
+    check(corner+': what closes stays there too',throughout(() => isAt($('.icons'),rest) && Math.abs(box(photos).x-was)<1));
+    await leave();
+    await openCard($('.p[data-pj=garden]'));
+    tracker.tuck(true);
+    check(corner+': tucked away with a card open its icons stay there',throughout(() => isAt($('.icons'),rest)));
+    await turned(); tracker.tuck(false); await turned();
+  }
+  pullByIcon(120,150);
   await until(atRest);
   await leave();
   const near = box($('.icons'));

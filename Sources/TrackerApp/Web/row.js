@@ -1011,6 +1011,8 @@ window.tracker = (() => {
     }
     const extra = unfolded ? width-row-18 : 0;
     const isNew = shape.resize(width,height,tucked ? news : jump,extra,two && !line ? named.offsetWidth : 0);
+    // What leaves keeps the place it had.
+    if (unfolded) for (const node of [unfolded,named]) node.style.setProperty('--at',shape.outset+'px');
     const moved = hang(stay,news);
     fit();
     findMoved();

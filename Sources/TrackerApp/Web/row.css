@@ -4,7 +4,10 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 :focus-visible{outline:3px solid #6ea8ff;outline-offset:2px}
 .defs{position:absolute;width:0;height:0}
 @property --outset{syntax:"<length>";inherits:true;initial-value:0px}
-.shape{position:absolute;z-index:3;top:var(--y);right:calc(var(--x) - var(--outset));border-radius:22px;color:#fff;transition:--outset .24s cubic-bezier(.2,1.04,.3,1),width .24s cubic-bezier(.2,1.04,.3,1),height .24s cubic-bezier(.2,1.04,.3,1)}
+.shape{position:absolute;z-index:3;top:var(--y);right:var(--x);margin-right:calc(-1*var(--goal,0px));border-radius:22px;color:#fff;transition:margin .24s cubic-bezier(.2,1.04,.3,1),width .24s cubic-bezier(.2,1.04,.3,1),height .24s cubic-bezier(.2,1.04,.3,1)}
+/* How far the surface reaches past the icons on its way to `--goal`. Not on the surface: in WebKit an element that animates a custom
+   property and uses any `var()` can lose its other transitions, and its size would jump ahead of its place. */
+.clip,.icons{--outset:var(--goal,0px);transition:--outset var(--glide,.24s) cubic-bezier(.2,1.04,.3,1)}
 .shape:before,.shape:after{content:""}.shape:before,.shape:after,.clip{position:absolute;inset:0;border-radius:inherit}
 .shape:before{background:linear-gradient(#30333b,#23252c);box-shadow:0 0 0 .5px rgba(0,0,0,.5),0 1px 2px rgba(0,0,0,.2),0 14px 36px -8px rgba(0,0,0,.5)}
 .shape:after{z-index:4;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 0 0 1px rgba(255,255,255,.09);pointer-events:none}
@@ -33,7 +36,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 .name span{overflow:hidden;text-overflow:ellipsis}
 .name .more{flex:none;height:26px;padding:0 8px;border-radius:9px;background:rgba(255,255,255,.14);font-size:14px;font-weight:620;font-variant-numeric:tabular-nums}.name .more.hover{background:rgba(255,255,255,.26)}
 /* In a line of its own, which is all of its width, so he can't pull the shape by what is beside it. */
-.titled .name{top:58px;left:auto;right:0;max-width:none;height:32px;padding:0 17px;font-size:20px;line-height:1.2;font-weight:700;letter-spacing:-.015em;transform-origin:var(--side,100%) 0}
+.titled .name{top:58px;left:auto;right:var(--stay);max-width:none;height:32px;padding:0 17px;font-size:20px;line-height:1.2;font-weight:700;letter-spacing:-.015em;transform-origin:var(--side,100%) 0}
 /* It goes with the photos. */
 .titled:not(.named) .name{transition:opacity .12s,visibility .12s;pointer-events:none}
 .titled .more{background:color-mix(in srgb,currentColor 15%,transparent)}
@@ -45,7 +48,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 .ground{filter:drop-shadow(0 1px 1px rgba(0,0,0,.25)) drop-shadow(0 8px 14px rgba(0,0,0,.38))}
 .stack{scale:.6;transition:scale .3s cubic-bezier(.2,1.2,.4,1)}
 .few b{position:absolute;top:-6px;right:-6px;min-width:23px;height:23px;padding:0 6px;border-radius:12px;background:linear-gradient(#ff6a48,#e8401c);font:700 14px/23px system-ui;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.3)}
-.tucked .p{transform:translateX(var(--in)) scale(.35);opacity:0}.tucked .icons{visibility:hidden;transition:visibility 0s .4s}
+.tucked .p{transform:translateX(var(--in)) scale(.35);opacity:0}.tucked .icons{visibility:hidden;transition:--outset var(--glide,.24s) cubic-bezier(.2,1.04,.3,1),visibility 0s .4s}
 /* At once, or it would hang in the air where the surface was. */
 .tucked .ring{opacity:0;transition:none}
 .tucked .few{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .12s .12s,visibility .12s .12s}
@@ -56,12 +59,14 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 body{margin:0;overflow:hidden;user-select:none}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media(prefers-reduced-motion:reduce){
-  .pop{animation:none}.shape,.ring,.tile,.stack{transition:none}
-  .tools,.few,.tucked .few,.named .name{transition:opacity .1s,visibility .1s}.turning .p{transition:opacity .1s}.tucked .p{transform:none}.tucked .icons{transition-delay:.1s}
+  .pop{animation:none}.shape,.clip,.icons,.ring,.tile,.stack{transition:none}
+  .tools,.few,.tucked .few,.named .name{transition:opacity .1s,visibility .1s}.turning .p{transition:opacity .1s}.tucked .p{transform:none}.tucked .icons{transition:visibility 0s .1s}
   .shape.tucked:before{transition-delay:.1s}
 }
 .paint{position:absolute;inset:0;background:linear-gradient(var(--out,to bottom) in oklab,#2c2f37 var(--dark,26px),var(--c) var(--full,112px),color-mix(in oklab,var(--c),#000 10%))}
-.fan,.finder{position:absolute;z-index:1;top:58px;right:0;display:flex;transform-origin:var(--side,100%) var(--end,0)}
+/* What unfolds is at its place at once, and only the edges around it still move. */
+.fan,.finder,.name{--stay:calc(var(--outset) - var(--at,0px))}
+.fan,.finder{position:absolute;z-index:1;top:58px;right:var(--stay);display:flex;transform-origin:var(--side,100%) var(--end,0)}
 .fan[inert],.finder[inert]{z-index:0;pointer-events:none}
 .fan{align-items:flex-start;gap:14px;padding:4px 12px 0;color:var(--k);overflow-y:auto;overflow-wrap:anywhere}.fan.titled{top:90px}
 .item{position:relative;flex:1 1 0;min-width:0;padding-bottom:16px}.item.gone{opacity:.45}
@@ -137,18 +142,18 @@ mark,.rw i{pointer-events:none}mark{background:none;color:#ffcf6b}
 .rw:disabled{opacity:.65;cursor:default}
 
 /* In a left corner, or in one at the bottom, everything hangs the other way round. What he reads keeps its order. */
-.left{--side:0;right:auto;left:calc(var(--x) - var(--outset))}.up{--end:100%;--out:to top;top:auto;bottom:var(--y)}
+.left{--side:0;right:auto;left:var(--x);margin:0 0 0 calc(-1*var(--goal,0px))}.up{--end:100%;--out:to top;top:auto;bottom:var(--y)}
 /* At the top the photos cover the place where the colour begins. Here it is the words, so it has to be full where they end. */
 .up{--dark:36px;--full:70px}.up .item{padding-bottom:12px}
 .left .icons{right:auto;left:calc(9px + var(--outset))}.up .icons{top:auto;bottom:9px}
 .left .ring{right:auto;left:-4.5px}
 .left .tools,.left .problem{right:auto;left:calc(9px + var(--icons) + var(--outset))}.up .tools,.up .problem,.up .name{top:auto;bottom:0}
 .left .tools{flex-direction:row-reverse}.left .problem{padding:0 5px 0 12px}
-.left .name{left:auto;right:21px}.left.titled .name{left:0;right:auto}.up.titled .name{top:auto;height:40px;padding-top:8px}
-.opposite .name{left:auto;right:21px;max-width:min(158px,var(--label))}
-.left.opposite .name{left:21px;right:auto}
+.left .name{left:auto;right:21px}.left.titled .name{left:var(--stay);right:auto}.up.titled .name{top:auto;height:40px;padding-top:8px}
+.opposite .name{left:auto;right:calc(21px + var(--stay));max-width:min(158px,var(--label))}
+.left.opposite .name{left:calc(21px + var(--stay));right:auto}
 .up .tuck svg{rotate:180deg}
 .left .few{right:auto;left:0}.up .few{top:auto;bottom:0}
-.left .fan,.left .finder{right:auto;left:0}.up .fan,.up .finder{top:auto;bottom:58px}
+.left .fan,.left .finder{right:auto;left:var(--stay)}.up .fan,.up .finder{top:auto;bottom:58px}
 /* The field stays next to the row while the list gets longer and shorter. */
 .up .finder{flex-direction:column-reverse}

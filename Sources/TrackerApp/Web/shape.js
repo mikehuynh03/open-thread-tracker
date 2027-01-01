@@ -23,7 +23,9 @@ window.shape = (() => {
     surface.style.setProperty('--label',Math.max(0,spread-24)+'px');
     if (outset === spread && width === newWidth && height === newHeight) return false;
     outset = spread;
-    surface.style.setProperty('--outset',outset+'px');
+    surface.style.setProperty('--goal',outset+'px');
+    surface.style.setProperty('--glide',jump ? '0s' : '');
+    surface.style.setProperty('--side',outset ? '50%' : '');
     width = newWidth;
     height = newHeight;
     surface.style.transitionProperty = jump === 'width' ? 'height' : jump ? 'none' : '';
@@ -192,16 +194,21 @@ window.shape = (() => {
     paints = [];
   }
 
+  // Around the icons nothing comes from the side, or it would look as if it still had to find the middle.
+  function slide(direction, along, across) {
+    return direction && !outset ? 'translateX('+along*direction+'px)' : 'translateY('+(up ? across : -across)+'px)';
+  }
+
   // `direction` is where he goes along the row: 1 is to the right, -1 to the left, 0 not at all.
   function enter(node, direction) {
-    const from = direction ? 'translateX('+44*direction+'px)' : 'translateY('+(up ? 26 : -26)+'px) scale(.97)';
+    const from = slide(direction,44,26)+(direction ? '' : ' scale(.97)');
     play(node,[{transform:from,opacity:0},{opacity:1,offset:.55},{transform:'none',opacity:1}],230,'cubic-bezier(.2,.9,.25,1)');
   }
 
   function leave(node, direction) {
     if (node.contains(document.activeElement)) document.activeElement.blur();
     node.inert = true;
-    const to = direction ? 'translateX('+-34*direction+'px)' : 'translateY('+(up ? 14 : -14)+'px)';
+    const to = slide(direction,-34,14);
     vanish(node,[{transform:to,opacity:0}],direction ? 130 : 150,'ease-out');
   }
 
@@ -258,6 +265,6 @@ window.shape = (() => {
   }
 
   hang();
-  return {rowHeight, get left() { return left; }, get up() { return up; }, get isPulled() { return !!pulled; },
+  return {rowHeight, get outset() { return outset; }, get left() { return left; }, get up() { return up; }, get isPulled() { return !!pulled; },
     still, resize, start, hang, goal, row, free, beside, room, onPull, drag, drop, whenDone, draw, tile, pour, dry, enter, leave, fly, land, nod};
 })();
