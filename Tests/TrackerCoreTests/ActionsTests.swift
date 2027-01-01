@@ -1536,6 +1536,26 @@ private func orchard(_ shown: Live? = live(plum), _ card: Facts = facts(plum), s
     return garden
 }
 
+/// T3 writes when he looks at a thread, which he may do between the card and the answer.
+@Test func aLookAtACodexThreadInT3DoesNotStopItsAnswer() async throws {
+    let id = "codex:t3:mcp:ferns"
+    let desk = try T3Desk()
+    try desk.addTables()
+    try desk.add("native-1", thread: "mcp:ferns", driver: "codex", used: start)
+    try desk.turn(1, "completed", in: "mcp:ferns", minute: 1)
+    try desk.say("For you: Water both? (Yes / No)", in: "mcp:ferns", run: 1, minute: 2)
+    let shown = try #require(T3Threads(home: desk.home).others(now: start).sessions.first)
+    let garden = try Garden(card: (shown.facts, shown.live))
+    try FileManager.default.removeItem(at: garden.t3.home)
+    try FileManager.default.copyItem(at: desk.home, to: garden.t3.home)
+    try garden.t3.run(#"UPDATE orchestration_v2_projection_threads SET payload_json = '{"lastVisitedAt":"2026-03-02T09:00:00.000Z"}'"#)
+    garden.agents.desk.withLock { $0.found = AgentsFound(facts: [shown.facts], live: [shown.live]) }
+    garden.route.desk.withLock { $0.target = "there" }
+    let reply = try #require(shown.facts.openReply)
+    #expect(await garden.actions.answer(id, askID: reply.id, target: "there", text: "Yes") == nil)
+    #expect(garden.route.desk.withLock { $0.calls }.count == 1)
+}
+
 private extension Garden {
     /// What the check right before an answer or a close finds.
     func prove(_ live: Live = live(plum), _ facts: Facts = facts(plum), isPromptEmpty: Bool = true) {

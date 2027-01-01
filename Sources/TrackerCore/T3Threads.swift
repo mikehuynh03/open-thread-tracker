@@ -13,6 +13,8 @@ public struct T3Thread: Equatable, Sendable {
     public let link: URL
     /// From the end of a snooze to a week after its last turn. Nil when he settled or archived it, or when the thread went on in another session.
     let open: Range<Date>?
+    /// When he last looked at the thread. T3 writes it also when a turn ends in the thread he has open.
+    public internal(set) var seenAt: Date?
 }
 
 /// T3 Code's own list of its threads. Read only.
@@ -171,7 +173,7 @@ public final class T3Threads: Sendable {
             case SQLITE_ROW:
                 guard let session = text(0), let thread = text(1), let link = link(to: thread, in: environment) else { continue }
                 let open = open(isListed: sqlite3_column_int(rows, 4) == 1, used: text(2), snoozedUntil: text(3))
-                threads[session, default: []].append(T3Thread(link: link, open: open))
+                threads[session, default: []].append(T3Thread(link: link, open: open, seenAt: time(text(5))))
             default: return nil
             }
         }
@@ -205,7 +207,7 @@ public final class T3Threads: Sendable {
                 facts.isInT3 = true
                 facts.agent = agent(driver)
                 var live = Live(sessionID: id, status: request != nil ? .waiting : runningSince != nil ? .busy : .idle, waitingFor: request,
-                                spot: .app(OtherApp(app: nil, link: link)), project: "")
+                                spot: .app(OtherApp(app: nil, link: link, seenAt: time(text(18)))), project: "")
                 live.codexNativeID = text(0).flatMap { $0.isEmpty ? nil : $0 }
                 others.sessions.append((open, facts, live, text(0)))
             default: return nil
@@ -228,12 +230,13 @@ public final class T3Threads: Sendable {
 
     private static let query = """
         SELECT json_extract(session.payload_json, '$.nativeThreadRef.nativeId'), thread.thread_id, session.updated_at, json_extract(thread.payload_json, '$.snoozedUntil'),
-            session.provider_thread_id IS thread.active_provider_thread_id AND thread.archived_at IS NULL AND json_extract(thread.payload_json, '$.settledOverride') IS NOT 'settled'
+            session.provider_thread_id IS thread.active_provider_thread_id AND thread.archived_at IS NULL AND json_extract(thread.payload_json, '$.settledOverride') IS NOT 'settled',
+            json_extract(thread.payload_json, '$.lastVisitedAt')
         FROM orchestration_v2_projection_provider_threads AS session JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
         WHERE session.driver = 'claudeAgent' AND \(isOwn)
         """
 
-    /// The first five columns are those of `query`. Messages that agents and T3 itself write have the role `user` too.
+    /// The first five columns and the last are those of `query`. Messages that agents and T3 itself write have the role `user` too.
     /// `NOT MATERIALIZED` keeps SQLite from reading every message of every thread first, also Claude's.
     private static let othersQuery = """
         WITH talk AS NOT MATERIALIZED (
@@ -252,7 +255,8 @@ public final class T3Threads: Sendable {
                 WHERE thread_id = thread.thread_id AND status NOT IN ('rolled_back', 'queued') ORDER BY ordinal DESC LIMIT 1),
             (SELECT coalesce(json_extract(payload_json, '$.startedAt'), requested_at) FROM orchestration_v2_projection_runs
                 WHERE thread_id = thread.thread_id AND status IN ('preparing', 'starting', 'running', 'waiting') ORDER BY ordinal DESC LIMIT 1),
-            (SELECT kind FROM orchestration_v2_projection_runtime_requests WHERE thread_id = thread.thread_id AND status = 'pending' ORDER BY created_at DESC LIMIT 1)
+            (SELECT kind FROM orchestration_v2_projection_runtime_requests WHERE thread_id = thread.thread_id AND status = 'pending' ORDER BY created_at DESC LIMIT 1),
+            json_extract(thread.payload_json, '$.lastVisitedAt')
         FROM orchestration_v2_projection_provider_threads AS session JOIN orchestration_v2_projection_threads AS thread USING (thread_id)
             LEFT JOIN orchestration_v2_projection_provider_sessions AS process ON process.provider_session_id = session.provider_session_id
             LEFT JOIN projection_projects AS project ON project.project_id = thread.project_id

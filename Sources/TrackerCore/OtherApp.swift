@@ -12,12 +12,15 @@ public struct OtherApp: Equatable, Sendable {
     /// Warp's own link to the pane, or T3 Code's to the thread.
     public let link: URL?
     public let folder: String?
+    /// When he last looked at the thread in T3 Code. No other app says that.
+    public let seenAt: Date?
 
-    public init(app: URL?, parents: [Int32] = [], link: URL? = nil, folder: String? = nil) {
+    public init(app: URL?, parents: [Int32] = [], link: URL? = nil, folder: String? = nil, seenAt: Date? = nil) {
         self.app = app
         self.parents = parents
         self.link = link
         self.folder = folder
+        self.seenAt = seenAt
     }
 
     /// As in the Dock. Empty without an app. T3 Code can also run without one, and opens its threads in whatever shows them.

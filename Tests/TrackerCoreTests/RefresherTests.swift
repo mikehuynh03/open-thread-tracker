@@ -112,6 +112,52 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
     #expect(state.problem == nil)
 }
 
+@Test func newsComesOnceAndNotAfterAGreyRow() async throws {
+    let garden = try Garden()
+    try garden.open(1, "a", status: "busy")
+    try garden.write("a", (0, true, "Dig"))
+    _ = await garden.pass()
+    try garden.write("a", (5, false, asks))
+    try garden.open(1, "a")
+    _ = await garden.pass()
+    // Kept until it is taken, also over a pass that finds nothing changed.
+    _ = await garden.pass()
+    #expect(garden.refresher.takeNews() == ["a"])
+    #expect(garden.refresher.takeNews() == [])
+
+    try garden.open(1, "a", status: "busy")
+    _ = await garden.pass()
+    garden.set { $0.works = false }
+    try garden.write("a", (10, false, "For you: Water it? (Water / Wait)"))
+    try garden.open(1, "a")
+    #expect(await garden.pass(after: 9)?.problem == "Can't read Orca")
+    garden.set { $0.works = true }
+    #expect(await garden.pass()?.threads.first?.state == "needsYou")
+    #expect(garden.refresher.takeNews() == [])
+    // The row is good again, and so is the next question.
+    try garden.open(1, "a", status: "busy")
+    _ = await garden.pass()
+    try garden.write("a", (15, false, "For you: Cut it? (Cut / Wait)"))
+    try garden.open(1, "a")
+    _ = await garden.pass()
+    #expect(garden.refresher.takeNews() == ["a"])
+}
+
+/// With and without a Claude of T3's running, as the two are read in different places.
+@Test(arguments: [true, false]) func aThreadInT3IsInSightOnceHeHasLookedAtIt(hasProcess: Bool) async throws {
+    let garden = try Garden()
+    try garden.t3.add("a", used: start)
+    try garden.write("a", entrypoint: "t3-code", (0, true, "Dig"), (5, false, asks))
+    if hasProcess { try garden.open(9, "a", entrypoint: "t3-code") }
+    let front = FrontApp(app: nil, isT3: true)
+    _ = await garden.pass()
+    #expect(garden.refresher.inSight(front: front) == [])
+    let looked = start.addingTimeInterval(6).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    try garden.t3.add("a", used: start, #"{"lastVisitedAt":"\#(looked)"}"#)
+    _ = await garden.pass()
+    #expect(garden.refresher.inSight(front: front) == ["a"])
+}
+
 @Test func aThreadInT3KeepsItsQuestionAfterT3EndedItsClaude() async throws {
     let garden = try Garden()
     try garden.t3.add("a", used: start)

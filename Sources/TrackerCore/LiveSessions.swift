@@ -31,6 +31,8 @@ public struct Live: Equatable, Sendable {
     public let tabName: String?
     public let statusLine: String?
     public let isFront: Bool
+    /// Its tab is the one open in Orca, in whichever of its panes it is.
+    public let isInSight: Bool
     /// Which session is in the pane is a guess, or it takes no answers. Nothing may type into it or close it.
     public internal(set) var opensOnly = false
 
@@ -42,13 +44,13 @@ public struct Live: Equatable, Sendable {
     var isClaudes: Bool { !sessionID.contains(":") }
 
     public init(sessionID: String, status: ClaudeStatus, isStatusKnown: Bool = true, waitingFor: String? = nil, paneKey: String, terminal: String, worktreeID: String, project: String,
-                tabName: String?, statusLine: String?, isFront: Bool) {
+                tabName: String?, statusLine: String?, isFront: Bool, isInSight: Bool = false) {
         self.init(sessionID: sessionID, status: status, isStatusKnown: isStatusKnown, waitingFor: waitingFor,
-                  spot: .orca(OrcaSpot(paneKey: paneKey, terminal: terminal, worktreeID: worktreeID)), project: project, tabName: tabName, statusLine: statusLine, isFront: isFront)
+                  spot: .orca(OrcaSpot(paneKey: paneKey, terminal: terminal, worktreeID: worktreeID)), project: project, tabName: tabName, statusLine: statusLine, isFront: isFront, isInSight: isInSight)
     }
 
     public init(sessionID: String, status: ClaudeStatus, isStatusKnown: Bool = true, waitingFor: String? = nil, spot: Spot, project: String,
-                tabName: String? = nil, statusLine: String? = nil, isFront: Bool = false) {
+                tabName: String? = nil, statusLine: String? = nil, isFront: Bool = false, isInSight: Bool = false) {
         self.sessionID = sessionID
         self.status = status
         self.isStatusKnown = isStatusKnown
@@ -58,6 +60,7 @@ public struct Live: Equatable, Sendable {
         self.tabName = tabName
         self.statusLine = statusLine
         self.isFront = isFront
+        self.isInSight = isInSight
     }
 }
 
@@ -108,7 +111,7 @@ public func liveSessions(orca: (any Orca)?, claudeSessionsFolder: URL, t3: [Stri
     }
     let all = live + others.map { session, process in
         session.live(at: place(of: process, folder: session.cwd), project: project(of: session.cwd ?? "", among: worktrees))
-    } + inT3 + threads.map { Live(sessionID: $0, status: .idle, spot: .app(OtherApp(app: nil, link: $1.link)), project: "") }
+    } + inT3 + threads.map { Live(sessionID: $0, status: .idle, spot: .app(OtherApp(app: nil, link: $1.link, seenAt: $1.seenAt)), project: "") }
     // A card identifies the transcript, not a particular copy of a session running twice.
     let counts = Dictionary(running.values.map { ($0, 1) }, uniquingKeysWith: +)
     return (all.filter { counts[$0.sessionID] ?? 1 == 1 }, worktrees, running, closedInT3.filter { counts[$0] == 1 })
@@ -126,7 +129,7 @@ extension Live {
                   paneKey: pane.paneKey, terminal: pane.handle, worktreeID: pane.worktreeID,
                   project: worktree?.project ?? TrackerCore.project(of: pane, among: worktrees),
                   tabName: tab?.title, statusLine: worktree?.statusLines.first { leaf($0.key) == leafID }?.value,
-                  isFront: isInSight && tab?.activeLeafID == leafID)
+                  isFront: isInSight && tab?.activeLeafID == leafID, isInSight: isInSight)
     }
 }
 
@@ -203,7 +206,7 @@ func readSessions(in folder: URL, t3: [String: T3Thread], now: Date, process: (I
         threads[session.sessionId] = nil
         if let thread {
             if thread.open?.contains(now) == true {
-                inT3.append(session.live(at: OtherApp(app: nil, link: thread.link), project: ""))
+                inT3.append(session.live(at: OtherApp(app: nil, link: thread.link, seenAt: thread.seenAt), project: ""))
             } else {
                 closedInT3.insert(session.sessionId)
             }

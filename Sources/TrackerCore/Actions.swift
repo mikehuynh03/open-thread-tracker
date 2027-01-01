@@ -418,7 +418,8 @@ public actor Actions {
             let list = t3.others(now: clock())
             let matches = list.sessions.filter { $0.live.sessionID == id }
             guard list.known != nil, matches.count == 1, let one = matches.first,
-                  one.live.codexNativeID == native, one.live.otherApp == place else { throw ActionError.moved }
+                  // Only the link: `seenAt` changes when he only looks at the thread.
+                  one.live.codexNativeID == native, one.live.otherApp?.link == place.link else { throw ActionError.moved }
             guard one.live.status == .idle else { throw ActionError.notReady }
             guard let reply = one.facts.openReply, reply.id == askID, !askID.isEmpty else { throw ActionError.askChanged }
             return reply

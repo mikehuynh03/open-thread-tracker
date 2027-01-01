@@ -32,11 +32,13 @@ public struct Saved: Codable, Equatable, Sendable {
     public var tabName: [String: String]
     /// The row is tucked away.
     public var tucked: Bool
+    /// A card opens by itself when a session asks something new.
+    public var opensCards: Bool
     /// Where he put the shape.
     public var place: Place?
 
     public init(seenAt: [String: Date] = [:], deletedAt: [String: Date] = [:], statusLine: [String: String] = [:], worktree: [String: String] = [:],
-                app: [String: String] = [:], tabName: [String: String] = [:], tucked: Bool = false, place: Place? = nil) {
+                app: [String: String] = [:], tabName: [String: String] = [:], tucked: Bool = false, opensCards: Bool = true, place: Place? = nil) {
         self.seenAt = seenAt
         self.deletedAt = deletedAt
         self.statusLine = statusLine
@@ -44,6 +46,7 @@ public struct Saved: Codable, Equatable, Sendable {
         self.app = app
         self.tabName = tabName
         self.tucked = tucked
+        self.opensCards = opensCards
         self.place = place
     }
 
@@ -66,6 +69,7 @@ public struct Saved: Codable, Equatable, Sendable {
         app = try values.decodeIfPresent([String: String].self, forKey: .app) ?? [:]
         tabName = try values.decodeIfPresent([String: String].self, forKey: .tabName) ?? [:]
         tucked = try values.decodeIfPresent(Bool.self, forKey: .tucked) ?? false
+        opensCards = try values.decodeIfPresent(Bool.self, forKey: .opensCards) ?? true
         // A damaged one is no reason to lose the rest.
         place = (try? values.decodeIfPresent(Place.self, forKey: .place)).flatMap { Place(corner: $0.corner, x: $0.x, y: $0.y) }
     }

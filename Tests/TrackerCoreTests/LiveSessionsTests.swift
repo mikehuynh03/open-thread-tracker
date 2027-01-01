@@ -75,7 +75,7 @@ private func live(_ running: [Running], orca: FixtureOrca? = FixtureOrca(), unre
 @Test func liveSessionIsJoinedToItsPane() throws {
     #expect(try live([Running(pid: 11, pane: "tab-1:leaf-1", status: "busy")]) == [
         Live(sessionID: "session-11", status: .busy, paneKey: "tab-1:leaf-1", terminal: "term_1", worktreeID: "aaaa0001::/Users/sample/Work/garden",
-             project: "garden", tabName: "herb-bed-2 build", statusLine: "Bed is ready", isFront: true)])
+             project: "garden", tabName: "herb-bed-2 build", statusLine: "Bed is ready", isFront: true, isInSight: true)])
 }
 
 @Test func deadAndOutsideOrcaAreDropped() throws {
@@ -236,6 +236,9 @@ private func thread(_ name: String, isOpen: Bool = true) -> T3Thread {
     let all = [Running(pid: 11, pane: "tab-1:leaf-1"), Running(pid: 12, pane: "tab-1:leaf-2"), Running(pid: 13, pane: "tab-2:leaf-3"), Running(pid: 14, pane: "tab-3:leaf-4")]
     #expect(try live(all).filter(\.isFront).map(\.sessionID) == ["session-11"])
     #expect(try live(all, orca: FixtureOrca(active: "folder:bbbb0002")).filter(\.isFront).map(\.sessionID) == ["session-14"])
+    // He can see every pane of the open tab, and nothing of a tab behind it.
+    #expect(try live(all).filter(\.isInSight).map(\.sessionID) == ["session-11", "session-12"])
+    #expect(try live(all, orca: FixtureOrca(active: "folder:bbbb0002")).filter(\.isInSight).map(\.sessionID) == ["session-14"])
 }
 
 @Test func worktreeOrcaDoesNotListTakesTheProjectOfItsRepo() throws {

@@ -8,7 +8,7 @@ private func names(in folder: URL) -> [String] { ((try? FileManager.default.cont
 @Test func savedStateComesBackTheSame() throws {
     let store = Store(folder: folder())
     let saved = Saved(seenAt: ["a": Date(timeIntervalSinceReferenceDate: 800_000_000.123)], deletedAt: ["b": .now],
-                      statusLine: ["a": "Drawing the café bed"], worktree: ["a": "id::/a/b"], app: ["b": "/Applications/Zed.app"], tabName: ["a": "herb-bed-1"], tucked: true,
+                      statusLine: ["a": "Drawing the café bed"], worktree: ["a": "id::/a/b"], app: ["b": "/Applications/Zed.app"], tabName: ["a": "herb-bed-1"], tucked: true, opensCards: false,
                       place: Place(corner: "bl", x: 20.5, y: 340))
     try store.save(saved)
     #expect(try store.load() == saved)
@@ -38,7 +38,9 @@ private func names(in folder: URL) -> [String] { ((try? FileManager.default.cont
     let folder = folder()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try Data(#"{"seenAt":{"a":5},"deletedAt":{},"statusLine":{"a":"Digging"}}"#.utf8).write(to: folder.appending(path: "state.json"))
-    #expect(try Store(folder: folder).load() == Saved(seenAt: ["a": Date(timeIntervalSinceReferenceDate: 5)], statusLine: ["a": "Digging"]))
+    let saved = try Store(folder: folder).load()
+    #expect(saved == Saved(seenAt: ["a": Date(timeIntervalSinceReferenceDate: 5)], statusLine: ["a": "Digging"]))
+    #expect(saved.opensCards)
     #expect(names(in: folder) == ["state.json"])
 }
 

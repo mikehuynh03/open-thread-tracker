@@ -106,6 +106,7 @@ public actor Refresher {
     private var appIcons: [String: String] = [:]
     /// What the last good state was made from, or nil when something was read since.
     private var inputs: Inputs?
+    private var questions = NewQuestions()
 
     private struct Shown {
         var state: PageState?
@@ -122,6 +123,8 @@ public actor Refresher {
         var answered: [String: (askID: String, at: Date)] = [:]
         /// When he deleted each session that is off the row while its tab may still be open.
         var hidden: [String: Date] = [:]
+        /// The sessions with a new question that nothing has taken yet.
+        var news: [String] = []
     }
     /// Outside the actor's own queue, so it can be asked while a pass hangs.
     private let shown: Mutex<Shown>
@@ -155,12 +158,18 @@ public actor Refresher {
             let state = try read(orcaIsRunning: orcaIsRunning, orcaIsFront: orcaIsFront)
             let needsOrca = inputs?.needsOrca ?? false
             let deletedAt = inputs?.saved.deletedAt ?? [:]
-            shown.withLock { shown in
+            let (wasGrey, threads) = shown.withLock { shown in
+                let wasGrey = shown.isGrey
                 (shown.state, shown.lastGood, shown.triedAt, shown.hasFailed, shown.isGrey) = (state, uptime(), nil, false, false)
                 shown.needsOrca = needsOrca
                 // This state already leaves out the ones whose delete is saved.
                 shown.hidden = shown.hidden.filter { deletedAt[$0.key] != $0.value }
+                return (wasGrey, shown.threads)
             }
+            // Only a good read is a look. What came up while the row was grey is not news.
+            if wasGrey { questions.forget() }
+            let new = questions.look(at: threads)
+            shown.withLock { shown in shown.news += new.filter { !shown.news.contains($0) } }
         } catch LiveSessionsError.noOrca {
             lookedAt = nil
             shown.withLock { ($0.triedAt, $0.hasFailed, $0.needsOrca) = (nil, false, true) }
@@ -198,6 +207,19 @@ public actor Refresher {
             guard shown.isGrey else { return state }
             return PageState(problem: shown.needsOrca || orcaIsRunning ? "Can't read Orca" : "Can't read Claude", projects: state?.projects ?? [], here: nil, threads: state?.threads ?? [])
         }
+    }
+
+    /// The sessions that have asked something new since this was last called, each once.
+    public nonisolated func takeNews() -> [String] {
+        shown.withLock { shown in
+            defer { shown.news = [] }
+            return shown.news
+        }
+    }
+
+    /// The sessions he can see now, as in the last good state.
+    public nonisolated func inSight(front: FrontApp) -> Set<String> {
+        shown.withLock { TrackerCore.inSight($0.threads, front: front) }
     }
 
     /// The thread of a session in the last good state.

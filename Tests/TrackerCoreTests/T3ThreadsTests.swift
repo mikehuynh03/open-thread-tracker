@@ -78,6 +78,15 @@ private extension T3Thread {
     #expect(thread.link.lastPathComponent == "plums")
 }
 
+@Test func aThreadKnowsWhenHeLastLookedAtIt() throws {
+    let desk = try T3Desk()
+    try desk.add("a", #"{"lastVisitedAt":"\#(text(noon))"}"#)
+    try desk.add("b")
+    let threads = T3Threads(home: desk.home).all()
+    #expect(threads["a"]?.seenAt == noon)
+    #expect(try #require(threads["b"]).seenAt == nil)
+}
+
 @Test func aThreadIsOpenForAWeekAfterItsLastTurn() throws {
     let desk = try T3Desk()
     try desk.add("a")
@@ -291,6 +300,7 @@ private let question = "Two beds are dry.\\nFor you: Water both? (Yes / No)"
     #expect(facts.turnStartedAt == nil)
     #expect(live.sessionID == facts.sessionID && live.status == .idle && live.codexNativeID == "native-1")
     #expect(live.otherApp?.link?.absoluteString == "t3code://threads/env-1/mcp%3Aferns")
+    #expect(live.otherApp?.seenAt == noon)
     #expect(threads.all(now: noon).keys.sorted() == ["claude-1"])
 }
 
