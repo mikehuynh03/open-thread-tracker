@@ -114,7 +114,7 @@
   tracker.update(sample);
 
   // The row under his pointer, but not an icon.
-  const rest = goal(), places = lefts(), onRow = () => tracker.pointer(rest.x+4,35);
+  const rest = goal(), places = lefts(), onRow = () => tracker.pointer(rest.x+2,35);
   check('only the icons at rest', !tools().some(isShown) && rest.width===rowWidth(2));
   check('hangs at the top right', rest.y===6 && rest.height===58 && rest.right===innerWidth-14 && isAt(surface,rest));
   onRow();
@@ -294,7 +294,7 @@
   tracker.leave();
 
   show(threadsOf(hedge.slice(0,2)),{projects:hedge});
-  tracker.pointer(goal().x+4,35); await until(atRest);
+  tracker.pointer(goal().x+2,35); await until(atRest);
   show(threadsOf(hedge),{projects:hedge});
   const heldRow = $$('.p').length;
   tracker.leave();
@@ -366,7 +366,7 @@
   check('priority and use order, two of them', items()==='sow,beds');
   const more = $('.name .more');
   check('the others behind +2', isShown(more) && more.textContent==='+2' && more.ariaLabel==='2 more in garden' && more.title===more.ariaLabel && text('.name span')==='garden');
-  check('older question', titles()[0]==='Title oak' && !text('.line') && text('.q')==='Water?');
+  check('older question', titles()[0]==='Title oak' && text('.q')==='Water?');
   check('two photos wide', goal().width===516 && $$('.photo').every(n => n.offsetWidth===239 && Math.abs(n.offsetHeight-149)<=1));
   const [tx,ty] = middle($('.photo'));
   for(let i=1;i<=30;i++) { tracker.pointer(x+(tx-x)*i/30,y+(ty-y)*i/30); await wait(16); }
@@ -514,26 +514,30 @@
   await until(() => $('.cover')); await arrived();
   check('broken photo', text('.cover i')==='G' && titles().join()==='Title oak' && isAt(surface,goal()) && goal().height===90+$('.fan').offsetHeight);
   const asked = $('.q');
-  check('the question under the words, five lines of it', asked.textContent===question && box(asked).y>=box($('.body')).bottom && asked.clientHeight===Math.round(5*1.3*15.5) && asked.scrollHeight>asked.clientHeight && getComputedStyle(asked).overflowY==='auto');
+  check('the question under the words, five lines of it', asked.textContent===question && box(asked).y>=box($('.body')).bottom && asked.clientHeight===Math.round(5*1.27*17) && asked.scrollHeight>asked.clientHeight && getComputedStyle(asked).overflowY==='auto');
   asked.scrollTop = 30; show(long300());
   check('a state leaves it where he scrolled', $('.q').scrollTop===30);
   await leave();
   await unfold([thread('seed',[session('seed',{state:'needsYou',atMenu:true,title:'A long title '.repeat(20)})]),thread('pot',[session('pot',{picture:testIcon})])],{projects:[{...garden,icon:testIcon}]});
-  check('menu', text('.q')==='Waiting at a menu' && !$('.ans button') && !text('.line'));
-  check('no picture', $('.cover img').naturalWidth && opacity($('.cover i'))<.2 && getComputedStyle($('.cover span')).fontSize==='23px');
-  check('never more than four lines', box($('.cover span')).height>100 && box($('.cover span')).height<102 && box($('.cover span')).bottom<box($('.photo')).bottom);
+  check('menu', text('.q')==='Waiting at a menu' && !$('.ans button'));
+  check('no picture', $('.cover img').naturalWidth && opacity($('.cover i'))<.2 && getComputedStyle($('.cover span')).fontSize==='22px');
+  check('never more than four lines', box($('.cover span')).height>96 && box($('.cover span')).height<98 && box($('.cover span')).bottom<box($('.photo')).bottom);
   check('a photo has its title below', $$('.item')[1].querySelector('.photo > img') && titles()[1]==='Title pot');
   await leave();
 
-  const now = Date.now()/1000, words = (line,ago,state='running') => {
-    show([thread('x',[session('x',{line,state,since:ago && now-ago})])]);
-    return text('.line');
-  };
-  words('Plain'); await openCard();
-  check('a path says for how long', words('Reading /a/b',12*60+5)==='Working for 12 min' && words('Looking into ~/a',59*60+30)==='Working for 59 min');
-  check('a flag too', words('Running make --fast',60*60+5)==='Working for 1 h' && words('make --fast',2.9*3600)==='Working for 2 h');
-  check('under a minute, or without a time', words('Reading /a/b',20)==='Working' && words('Reading /a/b')==='Working');
-  check('plain words stay', words('Running the tests',300)==='Running the tests' && words('Sun and/or rain -- both',300)==='Sun and/or rain -- both' && words('See /a/b',300,'resting')==='See /a/b');
+  // Only what a decision needs. What a session is busy with isn't that.
+  const reads = () => [...$('.item').querySelectorAll('p,b')].filter(isShown).map(n => n.textContent).join('|');
+  const wordy = 'A title that is much longer than a photo is wide';
+  const busy = {title:wordy,line:'Running the tests',picture:testIcon};
+  await unfold([thread('x',[session('x',{...busy,state:'running'})]),thread('y')]);
+  check('nothing to decide: where it runs and its title',reads()==='in Orca|'+wordy && box($('.body b')).height>30);
+  const hits = x => document.elementFromPoint(x,35)?.closest('.p');
+  check('no dead space beside an icon',hits(box($('.p')).right+3)===$('.p') && hits(box($('.p')).x-3)===$('.p'));
+  show([thread('x',[session('x',{...busy,state:'needsYou',ask:{question:'Water?',answers:['Yes','No']}})]),thread('y')]);
+  const title = $('.body b'), size = node => parseFloat(getComputedStyle(node).fontSize);
+  check('something to decide: the question too',reads()==='in Orca|'+wordy+'|Water?');
+  check('its title steps back to one line',box(title).height<25 && title.scrollWidth>title.clientWidth && size($('.q'))>size(title) && getComputedStyle(title).textOverflow==='ellipsis');
+  check('answers are easy to hit',$$('.ans button').length===2 && $$('.ans button').every(b => box(b).height===44));
   await leave();
 
   const sow = async () => {
@@ -792,7 +796,7 @@
       await leave();
     }
     fern({...warp,picture:undefined}); await openCard(); await loaded();
-    check('the app under a title on the cover',words()==='in Warp' && icon()?.naturalWidth && isShown($('.cover span')) && box($('.in')).y>=box($('.photo')).bottom && box($('.in')).bottom<=box($('.line')).y);
+    check('the app under a title on the cover',words()==='in Warp' && icon()?.naturalWidth && isShown($('.cover span')) && box($('.in')).y>=box($('.photo')).bottom);
     await leave();
 
     fern(); await openCard();
@@ -829,7 +833,7 @@
     await leave();
 
     fern({...needs,app:'Visual Studio Code',appIcon:testIcon,ask:{question:'Plant the early peas along the fence today?',answers:[]}}); await openCard(); await loaded();
-    check('the longest name, two lines of question and the button fit',words()==='in Visual Studio Code' && $('.q').clientHeight===Math.round(2*1.3*15.5) && buttons()==='Open in Visual Studio Code' && isReachable($('.ans button')));
+    check('the longest name, two lines of question and the button fit',words()==='in Visual Studio Code' && $('.q').clientHeight===Math.round(2*1.27*17) && buttons()==='Open in Visual Studio Code' && isReachable($('.ans button')));
     await leave();
   }
   {
@@ -848,7 +852,7 @@
   let clicked = performance.now();
   $('.ans button').click();
   check('waits',!last('answer') && text('.said span')==='Add it' && isShown($('.said svg')) && isShown($('.said .undo')) && text('.undo')==='Undo' && !$('.note'));
-  check('answered',!$('.ans button,.dot') && !text('.q') && !text('.line'));
+  check('answered',!$('.ans button,.dot') && !text('.q'));
   check('the shape gets no lower',goal().height===tall);
   check('the bar runs out in 5 s',isOnTime(clicked,5000));
   $('.undo').click();
@@ -892,7 +896,7 @@
   show([thread('oak',[session('oak',{state:'running',reply:'next',line:'Growing'})])]);
   check('also when the reply is another by then',isShown($('.said')) && text('.said span')==='Sent: Add it' && !$('.note'));
   await wait(1600);
-  check('then the line',!isShown($('.said')) && text('.line')==='Growing');
+  check('then only its title',!isShown($('.said')) && !text('.q') && titles()[0]==='Title oak');
   await leave();
 
   show([asking('b'),asking('c')]); await openCard();
@@ -908,7 +912,7 @@
   check('for 5 s',!$('.note'));
   show([asking('five',['One ','Two ','Three ','Four ','Five '].map(t => t.repeat(9)))]); await openCard();
   const fifth = $$('.ans button').at(-1), lower = goal().bottom;
-  point(fifth); fifth.click(); await wait(600);
+  fifth.scrollIntoView({block:'nearest'}); point(fifth); fifth.click(); await wait(600);
   check('the last of five answers',goal().bottom===lower && isShown($('.fan')) && isShown($('.said .undo')) && !$('.note'));
   await undo(); await leave();
 
@@ -955,11 +959,12 @@
   await until(() => !last('typing').on);
   check('and goes back then',!last('typing').on && !$('.shape').getAnimations().length);
   tracker.tuck(false); await turned();
-  const titled = title => [asking('f',['One','Two'],{title,picture:testIcon})];
-  show(titled('A long title '.repeat(8)));
+  // The line above the title can still take more than one.
+  const titled = app => [asking('f',['One','Two'],{app,canUsePane:true,picture:testIcon})];
+  show(titled('A long name '.repeat(12)));
   await openCard();
   point($('.ans button'));
-  show(titled('Title f'));
+  show(titled('Zed'));
   $('.ans button').click();
   check('moving answers guarded',!$('.undo'));
   await leave(); await wait(520);
@@ -968,11 +973,13 @@
   {
     const under = at => document.elementFromPoint(...at)?.closest('button');
     const rest = async target => { const at = middle(target); tracker.pointer(...at); await wait(600); return at; };
-    const peas = (title,picture=testIcon) => asking('peas',['Sow the early peas along the fence','Leave them in their paper bag'],{title,picture});
-    const short = 'Rake', middling = 'Rake the long bed before the rain comes', words = (middling+' ').repeat(3), moss = thread('moss');
+    const peas = (app,picture=testIcon) => asking('peas',['Sow the early peas along the fence','Leave them in their paper bag'],{app,canUsePane:true,picture});
+    const short = 'Rake', middling = 'Rake the long bed before the rain comes', words = (middling+' ').repeat(5), moss = thread('moss');
     show([peas(middling),moss]); await openCard();
     const [first,second] = $$('.ans button');
-    let at = await rest(first);
+    // Without a photo the title goes from below it, and the answers come up by its one line.
+    let at = [middle(first)[0],box(first).bottom-5];
+    tracker.pointer(...at); await wait(600);
     show([peas(middling,'late.jpg'),moss]);
     const wasFirst = under(at)===first;
     await until(() => $('.item .cover')?.closest('[data-thread=peas]'));
@@ -1031,7 +1038,7 @@
   show([read,plain]); await openCard();
   const above = box($('.item[data-thread=read] .photo')), spot = box(page('read'));
   check('page button',isShown(page('read')) && !isShown(page('plain')) && page('read').title==='Open with its Lavish page' && page('read').ariaLabel==='Open Title read with its Lavish page');
-  check('right of the words',spot.width===36 && spot.height===36 && spot.left>=box($('.item[data-thread=read] .line')).right && spot.right===above.right && spot.top===above.bottom+7);
+  check('on the corner of the photo',spot.width===42 && spot.height===42 && spot.right===above.right-5 && spot.bottom===above.bottom-5);
   point(page('read'));
   check('page button lights',page('read').matches('.hover') && isInHot(page('read')));
   const opened = count('open');
@@ -1187,7 +1194,7 @@
 
   // Two presses on one spot, while something else slides under it.
   {
-    const maple = thread('maple',[session('maple',{state:'needsYou',ask:{question:'Plant this tree? '.repeat(18),answers:Array.from({length:5},(_,i)=>String(i).repeat(60))}})]);
+    const maple = thread('maple',[session('maple',{state:'needsYou',ask:{question:'Plant this tree? '.repeat(8),answers:Array.from({length:5},(_,i)=>String(i).repeat(60))}})]);
     const rest = async target => { const at = middle(target); tracker.pointer(...at); await wait(600); return at; };
     const underNote = async () => {
       show([ash,maple]); await openCard(); remove('ash'); show([maple]); await leave(); await openCard();
@@ -1779,7 +1786,7 @@
   end('open'); await leave();
 
   // By everything else of the row, and by the collapsed icon.
-  for (const [what,at] of [['the tool',() => middle($('.find'))],['the ground',() => [box($('.icons')).x-5,goal().bottom-29]],['the ground between',() => [box(icon('birch')).right+4,goal().bottom-29]]]) {
+  for (const [what,at] of [['the tool',() => middle($('.find'))],['the ground',() => [box($('.icons')).x-7,goal().bottom-29]],['the ground between',() => [box(icon('birch')).right+4,goal().bottom-29]]]) {
     tracker.pointer(...middle(icon('birch'))); await until(() => isShown($('.find')) && atRest());
     const [px,py] = at(), places = count('place'), start = box($('.icons')).x-9, end = start+rowWidth(4);
     const corner = [start,innerHeight-goal().bottom];
@@ -1983,7 +1990,8 @@
     grow({here:'cedar'}); await until(atRest);
     is('and goes along',ringed()==='cedar');
 
-    tracker.pointer(...middle(ring).map((n,axis) => n+[24.5,0][axis])); await until(watch);
+    // In the margin at its end, where no project is.
+    tracker.pointer(left ? goal().x+2 : goal().right-2,middle(ring)[1]); await until(watch);
     is('the tools come out where there is room',tools().every(isShown) && goal().width===rowWidth(4)+80 && isAt(surface,goal()) && isHot() && aside(box($('.tuck')))===goal().width-45 && aside(box($('.find')))===goal().width-81 && gaps(corner)==='40,50');
     is('the arrow points to the edge',getComputedStyle($('.tuck svg')).rotate===(up ? '180deg' : 'none'));
 

@@ -551,13 +551,6 @@ window.tracker = (() => {
     if (node.textContent !== text) node.textContent = text;
   }
 
-  // A path or a command tells him nothing.
-  function activity({state,line,since}) {
-    if (state !== 'running' || !/[~/][\w.-]*\/[\w.-]|\s--\w/.test(line ?? '')) return line ?? '';
-    const minutes = since ? Math.floor((Date.now()/1000-since)/60) : 0;
-    return 'Working' + (minutes < 1 ? '' : minutes < 60 ? ' for '+minutes+' min' : ' for '+Math.floor(minutes/60)+' h');
-  }
-
   function photo(node, session) {
     const {id,title,picture,ask,reply,atMenu,app,appIcon} = session;
     target(node,JSON.stringify([id,app,session.page,ask && reply,ask?.question,ask?.answers]));
@@ -593,7 +586,6 @@ window.tracker = (() => {
     hold(said,answer?.note);
     write(q,question);
     write(node.querySelector('b'),title);
-    write(node.querySelector('.line'),answer || question ? '' : activity(session));
     write(node.querySelector('.error'),error?.text ?? '');
     node.notes = [answer?.note,error];
   }
@@ -606,7 +598,7 @@ window.tracker = (() => {
       if (!node) {
         const bin = drawn('bin','Remove','M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
         bin.onclick = () => remove(node.removal);
-        const body = make('div','body',make('p','in'),make('b',''),make('p','line'),make('p','error'),
+        const body = make('div','body',make('p','in'),make('b',''),make('p','error'),
           drawn('pg','Open with its Lavish page','M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6'));
         node = make('div','item',make('div','top',make('button','hit'),make('div','photo'),body,bin),make('p','q'),
           make('div','said',svg('m5 12.5 4.5 4.5L19 7.5'),make('span','')),make('div','ans'),make('div','lost',make('span','','Removed')));
