@@ -281,7 +281,7 @@ public actor Actions {
         let matches = found.facts.filter { $0.sessionID == id }
         guard matches.count == 1, let fresh = matches.first, fresh.agent == agent, !fresh.isInT3,
               fresh.cwd == tapped.facts.cwd else { throw ActionError.moved }
-        if agent.id == "gemini" {
+        if agent.id == "opencode" || agent.id == "gemini" {
             guard fresh.lastMessageAt == tapped.facts.lastMessageAt else { throw ActionError.changed }
             return
         }

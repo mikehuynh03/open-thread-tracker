@@ -65,6 +65,7 @@ for (const [platform, {app, other, shell, args}] of Object.entries(systems)) if 
   assert.deepEqual([...created[1].shellArgs], [args, 'codex resume '+resume]);
   for (const [agent, native, command] of [
     ['gemini', resume, 'gemini --resume '],
+    ['opencode', 'ses_1234567890abcdefghijklmnop', 'opencode --session '],
   ]) {
     const req = {...request, resume:agent+':'+native};
     vscode.workspace.isTrusted = false;
@@ -77,7 +78,10 @@ for (const [platform, {app, other, shell, args}] of Object.entries(systems)) if 
     assert.equal(created.at(-1).name, agent);
     assert.deepEqual([...created.at(-1).shellArgs], [args, command+native]);
   }
-  assert.equal(created.length, 3);
+  for (const bad of ['ses_', 'ses_'+'a'.repeat(65), 'ses_123;bad', 'ses_1\n']) {
+    assert.equal(await ask({...request, resume:'opencode:'+bad}), false);
+  }
+  assert.equal(created.length, 4);
   if (platform !== 'win32') return;
   // In WSL it would be another computer with other sessions.
   vscode.env.shell = 'C:\\Windows\\System32\\wsl.exe';

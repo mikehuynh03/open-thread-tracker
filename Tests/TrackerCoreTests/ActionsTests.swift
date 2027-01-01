@@ -1610,6 +1610,7 @@ func nothingThatCodexWouldRunOrLookUpIsSent(text: String) async throws {
 #if !os(Windows)
 @Test(arguments: [
     ("gemini", "01a2c570-35f2-7943-a144-0000000000aa", "gemini --resume"),
+    ("opencode", "ses_1234567890abcdefghijklmnop", "opencode --session"),
 ])
 func cliResumesOnlyTheSameClosedSession(name: String, native: String, command: String) async throws {
     let id = name + ":" + native, card = facts(id)

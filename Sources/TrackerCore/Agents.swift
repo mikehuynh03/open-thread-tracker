@@ -17,6 +17,7 @@ public struct KnownAgent: Codable, Equatable, Sendable {
 
 /// The first one that fits counts.
 public let builtInAgents = [
+    KnownAgent(id: "opencode", name: "OpenCode", programs: ["opencode", "opencode.exe"], headless: []),
     KnownAgent(id: "gemini", name: "Gemini CLI", programs: ["gemini", "/@google/gemini-cli/bundle/gemini.js", "/@google/gemini-cli/dist/index.js"], headless: []),
     KnownAgent(id: "codex", name: "Codex", programs: ["codex"], headless: ["exec", "e", "review", "app-server", "mcp-server", "proto"]),
 ]

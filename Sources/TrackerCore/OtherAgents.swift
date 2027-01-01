@@ -100,8 +100,11 @@ public final class OtherAgents: AgentSessions {
         let processes = AgentProcesses(agents)
         let geminiHome = ProcessInfo.processInfo.environment["GEMINI_CLI_HOME"].flatMap { isAbsolute($0) ? URL(filePath: $0) : nil }
         let gemini = GeminiSessions(home: geminiHome ?? .homeDirectory)
+        let data = OpenCodeSessions.dataDirectory(home: .homeDirectory, environment: ProcessInfo.processInfo.environment)
+        let openCode = OpenCodeSessions(home: .homeDirectory, dataDirectory: data)
         let readers: [String: TerminalReader] = [
             "gemini": { try gemini.read(terminals: $0, now: $1) },
+            "opencode": { try openCode.read(terminals: $0, now: $1) },
         ]
         let enabled = Set(agents.map(\.id))
         self.init(t3: t3, codex: codex, limit: limit, uptime: uptime, processes: { try processes.all() }, locks: { try locksIfThere($0, codex) },

@@ -58,7 +58,16 @@ final class OpenCodeSessions: Sendable {
 
     /// `terminals` has to be a complete and fresh list: a session of one that isn't in it looks closed.
     func read(terminals: [AgentProcess], now: Date) throws -> Found {
-        try kept.withLock { kept in
+        // A terminal using a different store is still navigable, but its directory
+        // and start time must never associate it with a session from this database.
+        let local = terminals.filter { terminal in
+            let env = terminal.process.environment
+            guard env["OPENCODE_DB"]?.isEmpty != false else { return false }
+            guard let xdg = env["XDG_DATA_HOME"], isAbsolute(xdg) else { return true }
+            let expected = URL(filePath: xdg).appending(path: "opencode/opencode.db")
+            return expected.standardizedFileURL == database.standardizedFileURL
+        }
+        return try kept.withLock { kept in
             // The files before their contents. What comes in between is then read again the next time.
             let journal = URL(filePath: database.path + "-wal")
             let stamps = [database, journal, log].map(Refresher.Stamp.init)
@@ -68,16 +77,16 @@ final class OpenCodeSessions: Sendable {
                 return []
             }
             let oldest = now.addingTimeInterval(-8 * 24 * 3600)
-            if let found = kept.found, stamps == kept.stamps, terminals == kept.terminals, now >= kept.foundAt, now.timeIntervalSince(kept.foundAt) < 3600 {
+            if let found = kept.found, stamps == kept.stamps, local == kept.terminals, now >= kept.foundAt, now.timeIntervalSince(kept.foundAt) < 3600 {
                 return found.filter { $0.pid != nil || $0.facts.lastMessageAt >= oldest }
             }
             kept.found = nil
             try kept.log.read(log)
             let store = try OpenCodeStore(database, hasLog: stamps[1] != nil)
-            let (found, isSettled) = try find(terminals, in: store, since: oldest, now: now, &kept)
+            let (found, isSettled) = try find(local, in: store, since: oldest, now: now, &kept)
             // Without a journal SQLite was told that nobody writes. An OpenCode may have begun to in the meantime.
             guard stamps[1] != nil || [database, journal].map(Refresher.Stamp.init) == Array(stamps[..<2]) else { throw LiveSessionsError.unreadable }
-            if isSettled, stamps.allSatisfy({ $0?.isSettled ?? true }) { (kept.found, kept.stamps, kept.terminals, kept.foundAt) = (found, stamps, terminals, now) }
+            if isSettled, stamps.allSatisfy({ $0?.isSettled ?? true }) { (kept.found, kept.stamps, kept.terminals, kept.foundAt) = (found, stamps, local, now) }
             return found
         }
     }

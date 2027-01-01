@@ -5,7 +5,7 @@ import Foundation
 private let withoutWindow = Set("""
     sh bash zsh fish dash ksh nu pwsh powershell cmd elvish xonsh tcsh csh wsl wslhost conhost openconsole tmux screen zellij dtach abduco script \
     node bun deno npm npx python python3 sudo su doas env nohup setsid timeout login sshd sshd-session mosh-server \
-    systemd init explorer svchost services wininit winlogon userinit sihost claude codex gemini git make direnv
+    systemd init explorer svchost services wininit winlogon userinit sihost claude codex opencode gemini git make direnv
     """.split(separator: " ").map(String.init))
 
 /// How apps call themselves, where that isn't the name of their program.

@@ -47,8 +47,8 @@ public final class AgentProcesses: Sendable {
             var next: [Int32: Known] = [:]
             for info in running {
                 let pid = info.kp_proc.p_pid, start = info.kp_proc.p_un.__p_starttime, command = name(of: info)
-                // A suspended or noninteractive Gemini can still own a saved conversation.
-                guard isInFront(info) || command.hasPrefix("codex") || command.hasPrefix("gemini") || isInterpreter(command) else { continue }
+                // A suspended or noninteractive CLI can still own a saved conversation.
+                guard isInFront(info) || command.hasPrefix("codex") || command.hasPrefix("gemini") || command.hasPrefix("opencode") || isInterpreter(command) else { continue }
                 if let old = known[pid], old.start.tv_sec == start.tv_sec, old.start.tv_usec == start.tv_usec, old.command == command {
                     next[pid] = old
                 } else if let program = read(info) {
@@ -63,8 +63,8 @@ public final class AgentProcesses: Sendable {
         let terminals = terminalOwners(sitting.mapValues { ($0.agent, $0.process) })
         let codex = found.filter { $0.value.agent.id == "codex" && !terminals.contains($0.key) }
         var hidden: [String: Set<String?>] = [:]
-        for (pid, program) in found where program.agent.id == "gemini" && sitting[pid] == nil {
-            hidden[program.agent.id, default: []].insert(folder(of: pid))
+        for (pid, program) in found where program.agent.id != "codex" && sitting[pid] == nil {
+            hidden[program.agent.id, default: []].insert(program.agent.id == "opencode" ? nil : folder(of: pid))
         }
         return (sitting.filter { terminals.contains($0.key) }.map { pid, one in
                     AgentProcess(pid: pid, agent: one.agent, arguments: one.arguments, folder: folder(of: pid), process: one.process)
@@ -117,6 +117,7 @@ extension KnownAgent {
     func isInteractive(_ rest: ArraySlice<String>) -> Bool {
         #if !os(Windows)
         if id == "gemini" { return GeminiSessions.isInteractive(Array(rest)) }
+        if id == "opencode" { return OpenCodeSessions.isInteractive(Array(rest)) }
         #endif
         return !rest.contains(where: headless.contains)
     }
@@ -155,7 +156,7 @@ func parseArguments(_ data: Data) -> (arguments: [String], environment: [String:
     var environment: [String: String] = [:]
     for text in texts.dropFirst(count) {
         // Passwords and keys can be among the rest, so nothing else is kept.
-        for name in ["TERM_PROGRAM", "ORCA_PANE_KEY", "WARP_FOCUS_URL", "CODEX_HOME", "GEMINI_CLI_HOME"] where environment[name] == nil && text.starts(with: Data("\(name)=".utf8)) {
+        for name in ["TERM_PROGRAM", "ORCA_PANE_KEY", "WARP_FOCUS_URL", "CODEX_HOME", "GEMINI_CLI_HOME", "XDG_DATA_HOME", "OPENCODE_DB"] where environment[name] == nil && text.starts(with: Data("\(name)=".utf8)) {
             environment[name] = String(decoding: text.dropFirst(name.utf8.count + 1), as: UTF8.self)
         }
     }

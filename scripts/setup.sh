@@ -16,6 +16,9 @@ echo "Optional integrations. Press Return to skip each one."
 if command -v codex >/dev/null; then
   echo "Codex detected. Tracking needs no plugin. For replies in Orca, include session-id in Codex's status line."
 fi
+if command -v opencode >/dev/null; then
+  echo "OpenCode detected. Tracking needs no plugin."
+fi
 if command -v gemini >/dev/null; then
   echo "Gemini CLI detected. Tracking needs no plugin."
 fi

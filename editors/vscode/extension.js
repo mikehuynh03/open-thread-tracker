@@ -68,6 +68,7 @@ function resume(id, cwd) {
   if (prefix < 0 && isSession(native)) command = 'claude --resume ';
   else if (agent === 'codex' && isSession(native)) command = 'codex resume ';
   else if (agent === 'gemini' && isSession(native)) command = 'gemini --resume ';
+  else if (agent === 'opencode' && /^ses_[A-Za-z0-9]{1,64}$/.test(native)) command = 'opencode --session ';
   else return false;
   const folders = vscode.workspace.workspaceFolders ?? [];
   if (!vscode.workspace.isTrusted || typeof cwd !== 'string' || !path.isAbsolute(cwd)) return false;

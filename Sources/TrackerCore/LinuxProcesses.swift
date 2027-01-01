@@ -60,7 +60,10 @@ private func terminalProcess(_ pid: Int32, named name: String) throws -> ClaudeP
     guard let variables = try contents(of: "/proc/\(pid)/environ") else { return nil }
     let pairs = words(variables).compactMap { text in
         text.firstIndex(of: "=").map { (String(text[..<$0]), String(text[text.index(after: $0)...])) }
-    }.filter { keptVariables.contains($0.0) || name == "codex" && $0.0 == "CODEX_HOME" || name == "gemini" && $0.0 == "GEMINI_CLI_HOME" }
+    }.filter { key, _ in
+        keptVariables.contains(key) || name == "codex" && key == "CODEX_HOME" ||
+            name == "gemini" && key == "GEMINI_CLI_HOME" || name == "opencode" && ["XDG_DATA_HOME", "OPENCODE_DB"].contains(key)
+    }
     let around = parents(of: pid)
     // The number can have changed hands in between.
     guard try kernelInfo(pid)?.startedAt == now.startedAt else { return nil }
@@ -132,6 +135,7 @@ struct AgentProcesses: Sendable {
                   process.isForeground, process.tty != "0" else {
                 if agent.id == "codex" { result.others.append(pid) }
                 if agent.id == "gemini" { result.hidden[agent.id, default: []].insert(folder) }
+                if agent.id == "opencode" { result.hidden[agent.id, default: []].insert(nil) }
                 continue
             }
             result.terminals.append(AgentProcess(pid: pid, agent: TrackerCore.agent(agent.id), arguments: words(args), folder: folder, process: process))

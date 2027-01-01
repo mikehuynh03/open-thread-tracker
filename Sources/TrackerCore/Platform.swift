@@ -101,6 +101,7 @@ extension Facts {
         case "codex" where UUID(uuidString: ownID) != nil: "codex resume"
         #if !os(Windows)
         case "gemini" where GeminiSessions.isValidID(ownID): "gemini --resume"
+        case "opencode" where OpenCodeSessions.isValidID(ownID): "opencode --session"
         #endif
         default: nil
         }

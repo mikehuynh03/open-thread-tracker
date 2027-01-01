@@ -1,3 +1,4 @@
+#if !os(Windows)
 import Foundation
 import Testing
 @testable import TrackerCore
@@ -507,3 +508,16 @@ private func workingDesk() throws -> (desk: Desk, one: AgentProcess) {
     try log.read(desk.log)
     #expect(log.runs.mapValues(\.folder) == ["r2": "/w/with space"])
 }
+
+@Test func anotherOpenCodeDatabaseCannotClaimALocalSession() throws {
+    let desk = try Desk()
+    try desk.talk("a", from: -500)
+    let local = terminal(7, "-s", "ses_a")
+    #expect(try desk.states([local]) == ["a 7 idle"])
+    for env in [["OPENCODE_DB": "/another.db"], ["XDG_DATA_HOME": "/another/home"]] {
+        let process = ClaudeProcess(environment: env, tty: "ttys7", isForeground: true, startedAt: at(0))
+        let other = AgentProcess(pid: 7, agent: local.agent, arguments: local.arguments, folder: local.folder, process: process)
+        #expect(try desk.read([other]).allSatisfy { $0.pid == nil })
+    }
+}
+#endif

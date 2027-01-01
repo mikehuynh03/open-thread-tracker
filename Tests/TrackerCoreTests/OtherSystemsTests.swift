@@ -10,6 +10,7 @@ import WinSDK
     (["/usr/bin/bash", "/usr/libexec/gnome-terminal-server", "/usr/lib/systemd/systemd"], "Terminal"),
     (["/usr/bin/zsh", "/usr/share/code/code", "/usr/share/code/code", "/usr/bin/gnome-shell"], "Visual Studio Code"),
     (["/usr/bin/fish", "/usr/bin/kitty", "/usr/bin/plasmashell"], "kitty"),
+    (["/opt/bin/opencode", "/usr/bin/bash", "/opt/cursor/cursor"], "Cursor"),
     (["/usr/bin/node", "/usr/bin/gemini", "/usr/bin/konsole"], "Konsole"),
     // An editor can itself have been launched from another terminal.
     (["/usr/bin/bash", "/home/sample/.local/zed.app/libexec/zed-editor", "/usr/bin/bash", "/usr/bin/konsole"], "Zed"),

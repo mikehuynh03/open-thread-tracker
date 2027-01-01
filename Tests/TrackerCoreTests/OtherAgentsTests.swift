@@ -296,7 +296,7 @@ private extension AgentsFound {
     }
     let shed = try Shed(readers: [
         "gemini": { terminals, _ in terminals.map { match($0, status: .busy) } },
-        "sample": { terminals, _ in
+        "opencode": { terminals, _ in
             if fail.withLock({ $0 }) { throw LiveSessionsError.unreadable }
             return terminals.map { match($0, status: .idle) }
         },
@@ -306,16 +306,16 @@ private extension AgentsFound {
         try? FileManager.default.removeItem(at: shed.t3.home)
     }
     shed.run(11, "gemini", pane: 3)
-    shed.run(12, "sample")
+    shed.run(12, "opencode")
     let first = shed.look()
     #expect(first.historyIncomplete && first.live.count == 2)
     #expect(first.live("gemini:garden")?.status == .busy)
     fail.withLock { $0 = false }
     let next = shed.look()
-    #expect(!next.historyIncomplete && next.ids == ["gemini:garden", "sample:garden"])
-    #expect(next.live("sample:garden")?.otherApp?.parents == [12])
+    #expect(!next.historyIncomplete && next.ids == ["gemini:garden", "opencode:garden"])
+    #expect(next.live("opencode:garden")?.otherApp?.parents == [12])
     #expect(next.live.allSatisfy { $0.opensOnly })
-    #expect(shed.look(taken: ["leaf-3"]).ids == ["sample:garden"])
+    #expect(shed.look(taken: ["leaf-3"]).ids == ["opencode:garden"])
     shed.run(13, "gemini")
     let ambiguous = shed.look()
     #expect(ambiguous.facts.allSatisfy { $0.sessionID != "gemini:garden" })
@@ -326,30 +326,33 @@ private extension AgentsFound {
     let gemini = try #require(findAgent(path: "/opt/bin/node", arguments: ["node", "/opt/lib/@google/gemini-cli/bundle/gemini.js", "-i", "basil"], among: builtInAgents))
     #expect(gemini.agent.id == "gemini" && gemini.agent.isInteractive(gemini.rest))
     #expect(!gemini.agent.isInteractive(["-p", "basil"]))
+    let opencode = try #require(findAgent(path: "/bin/opencode.exe", arguments: ["opencode", "run", "basil"], among: builtInAgents))
+    #expect(opencode.agent.id == "opencode" && !opencode.agent.isInteractive(opencode.rest))
     func process(_ parents: [Int32]) -> ClaudeProcess {
         ClaudeProcess(environment: [:], tty: "ttys1", isForeground: true, startedAt: noon, parents: parents)
     }
-    let owners = terminalOwners([1: (agent("gemini"), process([1])), 2: (agent("gemini"), process([2,1])), 3: (agent("sample"), process([3,2,1]))])
+    let owners = terminalOwners([1: (agent("gemini"), process([1])), 2: (agent("gemini"), process([2,1])), 3: (agent("opencode"), process([3,2,1]))])
     #expect(owners == [2])
 }
 #endif
 
 #if os(macOS)
-@Test func aHiddenGeminiKeepsItsProjectOutOfResume() throws {
-    let shed = try Shed(readers: ["gemini": { _, _ in
-        var facts = Facts(sessionID: "gemini:" + a, cwd: "/garden", firstPrompt: "Basil", startedAt: noon, lastMessageAt: noon)
-        facts.agent = agent("gemini")
+@Test(arguments: ["gemini", "opencode"])
+func aHiddenAgentKeepsItsProjectOutOfResume(name: String) throws {
+    let shed = try Shed(readers: [name: { _, _ in
+        var facts = Facts(sessionID: name + ":" + a, cwd: "/garden", firstPrompt: "Basil", startedAt: noon, lastMessageAt: noon)
+        facts.agent = agent(name)
         return [(facts, nil, nil)]
     }])
     defer {
         try? FileManager.default.removeItem(at: shed.codex)
         try? FileManager.default.removeItem(at: shed.t3.home)
     }
-    shed.set { $0.hidden["gemini"] = ["/garden"] }
+    shed.set { $0.hidden[name] = ["/garden"] }
     #expect(shed.look().facts.isEmpty)
-    shed.set { $0.hidden["gemini"] = [nil] }
+    shed.set { $0.hidden[name] = [nil] }
     #expect(shed.look().facts.isEmpty)
-    shed.set { $0.hidden["gemini"] = ["/elsewhere"] }
+    shed.set { $0.hidden[name] = ["/elsewhere"] }
     #expect(shed.look().facts.count == 1)
 }
 #endif
