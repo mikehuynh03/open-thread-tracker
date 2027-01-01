@@ -390,7 +390,9 @@ func theseGeminisHaveNobodyInFront(_ arguments: [String]) { #expect(!GeminiSessi
     try desk.project("garden", root: link.path)
     try desk.session("a", his(2, "Basil"))
     try desk.typed("a", (2, "Basil"))
-    #expect(try desk.look(terminal(1, from: 0, in: folder.path))["a"]?.pid == 1)
+    // A process reports its real folder, and on a Mac the one for temporary files lies behind a link itself.
+    let real = try #require(realPath(folder.path))
+    #expect(try desk.look(terminal(1, from: 0, in: real))["a"]?.pid == 1)
 }
 
 #endif
