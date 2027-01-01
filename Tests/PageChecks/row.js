@@ -81,6 +81,19 @@
     tracker.drag(x,y);
     if (letGo) tracker.drop();
   };
+  const isInPage = r => r.x>=0 && r.y>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
+  // At any moment of the motion, not only at its end.
+  const throughout = look => {
+    const moves = document.getAnimations().map(a => [a,a.currentTime]);
+    const seen = [0,40,90,160,230].every(ms => { for (const [a] of moves) { a.pause(); a.currentTime = ms; } return look(); });
+    for (const [a,was] of moves) { a.currentTime = was; a.play(); }
+    return seen;
+  };
+  const asks = (id,more={}) => session(id,{state:'needsYou',ask:{question:'Water the '+id+'?',answers:['Yes','No']},...more});
+  const runs = id => session(id,{state:'running'});
+  const isPopped = () => !!$('.fan.popped');
+  const clock = () => $('.clock')?.getAnimations().find(a => a.effect.getTiming().duration===8000), pace = () => clock()?.playState;
+  const card = () => last('keys')?.card, keys = () => last('keys')?.count;
   // ---- part row
   const waits = (key,project,since) => thread(key,[session(key,{state:'needsYou',since,ask:{question:'Water?',answers:['Yes','No']}})],project);
   show([]);
@@ -567,18 +580,18 @@
   await wait(520); await leave();
 
   // News that needs another size, in the middle of a motion and at rest.
-  const grows = more => show([thread('one',[session('one',more)])]), asks = question => ({state:'needsYou',ask:{question,answers:['Yes','No']}});
+  const grows = more => show([thread('one',[session('one',more)])]), withQuestion = question => ({state:'needsYou',ask:{question,answers:['Yes','No']}});
   grows(); point($('.p')); await until(() => $('.fan'));
   const unfolding = surface.getAnimations();
   for (const motion of unfolding) { motion.pause(); motion.currentTime = 60; }
   const midway = box(surface);
-  grows(asks('Water?'));
+  grows(withQuestion('Water?'));
   const onward = box(surface), towards = surface.getAnimations();
   check('news in mid-motion changes where it goes, not at once', still ? isAt(surface,goal()) : unfolding.length===2 && towards.length===2 && goal().height>midway.height+60 && ['width','height'].every(side => Math.abs(onward[side]-midway[side])<1));
   for (const motion of towards) motion.play();
   await until(atRest);
   check('and it gets there', isAt(surface,goal()) && isShown($('.ans button')));
-  grows(asks('Water? '.repeat(20)));
+  grows(withQuestion('Water? '.repeat(20)));
   check('at rest it has the new size at once', isAt(surface,goal()) && atRest() && goal().height>midway.height+100);
   await leave();
 
@@ -1704,13 +1717,6 @@
   }
   await leave();
   check('closing returns to the same row',isAt($('.icons'),anchor) && !$('.fan'));
-  // At any moment of the motion, not only at its end.
-  const throughout = look => {
-    const moves = document.getAnimations().map(a => [a,a.currentTime]);
-    const seen = [0,40,90,160,230].every(ms => { for (const [a] of moves) { a.pause(); a.currentTime = ms; } return look(); });
-    for (const [a,was] of moves) { a.currentTime = was; a.play(); }
-    return seen;
-  };
   for (const corner of ['tr','tl']) {
     pullByIcon(innerWidth/2+(corner==='tr' ? 10 : -70),80); tracker.leave(); await until(atRest); await leave();
     const rest = box($('.icons')), at = rest.x+rest.width/2;
@@ -1755,7 +1761,6 @@
     pull(fromX,fromY,fromX+byX,fromY+byY);
   };
   const put = () => { const {corner,x,y} = last('place') ?? {}; return [corner,x,y].join(); };
-  const isInPage = r => r.x>=0 && r.y>=0 && r.right<=innerWidth && r.bottom<=innerHeight;
   const isMoved = (byX,byY,r=goal()) => isAt(surface,new DOMRect(r.x+byX,r.y+byY,r.width,r.height));
   const isPulled = () => !!surface.style.transform;
   const spots = () => $$('.p').map(p => [box(p).x,box(p).y].map(n => n.toFixed(1)).join()).join(' ');
@@ -2232,6 +2237,716 @@
   for (const name of ['shape.js','row.js']) await new Promise(done => { const script = document.createElement('script'); script.src = name; script.onload = done; document.body.append(script); });
   tracker.place({corner:'bl',x:-123,y:-40}); grow();
   check('a saved place off the page heals',gaps('bl')==='6,30' && isAt(surface,goal()) && isInPage(goal()));
+  // ---- part popup
+  // The page's own time, which a check can move on. Only the timer at the end of the first second really waits.
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  performance.now = () => real()+ahead;
+  const later = () => { ahead += 1000; };
+  const rest = [thread('moss'),thread('fern',undefined,'pond')];
+  // Each a minute after the one before, since the next part is about that.
+  const announce = (...fresh) => { ahead += 61000; tracker.announce({fresh,seen:[],when:'now'}); };
+  // It runs, then it asks, and Swift says that this is new.
+  const comes = (id,more,project) => {
+    show([thread(id,[runs(id)],project),...rest]);
+    show([thread(id,[asks(id,more)],project),...rest]);
+    announce(id);
+  };
+  const icon = name => $(`.p[data-pj=${name}]`);
+  const buttons = () => $$('.ans button').map(b => b.textContent).join('|');
+  // The row as it was before the card, without the tools that come out with it.
+  const isRowHot = () => {
+    const [r,...others] = last('hot').rects;
+    return !others.length && r.width===rowWidth($$('.p').length) && r.height===58 && $$('.p').every(isInHot) && ![$('.tuck'),$('.find')].some(isInHot);
+  };
+  // Everything is at its place, and only the clock still runs. The red ring around the icon takes longest, and no check here is about it.
+  const landed = async () => { for (const a of $('.bloom')?.getAnimations() ?? []) a.finish(); await until(() => document.getAnimations().every(a => a===clock())); await wait(20); };
+  const skipTo = ms => { if (clock()) clock().currentTime = ms; };
+  const fold = async () => { skipTo(7999); await until(() => !$('.fan')); tracker.leave(); await landed(); };
+  const outside = () => tracker.pointer(40,innerHeight-40);
+
+  comes('oak');
+  check('it opens by itself',isPopped() && $$('.fan .item').length===1 && text('.q')==='Water the oak?' && buttons()==='⌥1Yes|⌥2No' && keys()===2 && !count('typing') && !!icon('garden').querySelector('.dot'));
+  check('only the one that asks',titles().join()==='Title oak' && goal().width===334 && !isShown($('.more')) && text('.name span')==='garden');
+  const photo = $('.photo'), growth = photo.getAnimations()[0], beginning = () => middle(photo).every((at,axis) => Math.abs(at-middle(icon('garden'))[axis])<1) && box(photo).width<44;
+  if (still) check('with Reduce Motion it only fades, in 100 ms',!growth && $('.fan').getAnimations()[0]?.effect.getTiming().duration===100
+    && document.getAnimations().every(a => a===clock() || a.effect.getKeyframes().every(k => !['transform','clipPath','scale'].some(name => name in k))));
+  else {
+    growth.pause(); growth.currentTime = 0;
+    check('the photo grows out of its icon, and is to be seen there',beginning() && growth.effect.getTiming().duration===520 && getComputedStyle($('.fan')).overflowY==='visible');
+    growth.play();
+    const late = ['.name','.body','.q','.ans','.clock'].map(part => $(part).getAnimations().find(a => a.effect.getTiming().duration===380)?.effect.getTiming().delay);
+    check('the words follow one after the other',late.join()==='150,200,250,300,350');
+    check('the colour takes as long as the photo',document.querySelector('.paint').getAnimations()[0]?.effect.getTiming().duration===520);
+  }
+  await landed();
+  check('then it can scroll like any card',getComputedStyle($('.fan')).overflowY==='auto' && isAt(surface,goal()));
+  const type = selector => getComputedStyle($(selector)), large = selector => parseFloat(type(selector).fontSize);
+  check('the question is what he reads first',large('.q')===19 && type('.q').fontWeight==='700' && large('.cover span')<19);
+  check('a thin line under the answers',$('.clock').offsetHeight===3 && box($('.clock')).y===box($('.ans')).bottom+13 && box($('.ans button')).height>=40);
+  clock().pause(); skipTo(4000);
+  check('it runs out to the left, and stands still with Reduce Motion',Math.abs(box($('.clock')).width/$('.clock').offsetWidth-(still ? 1 : .5))<.01 && box($('.clock')).x===box($('.ans')).x);
+  clock().play();
+  tracker.leave(); outside(); await wait(480);
+  check('nothing closes it but its clock',isPopped() && pace()==='running');
+  skipTo(7990); await until(() => !$('.fan'),1000);
+  check('that does',!$('.fan') && !!icon('garden').querySelector('.dot') && keys()===0 && (still || !!document.querySelector('.flying')));
+  check('its title keeps its size on the way',still || getComputedStyle(document.querySelector('.flying .cover')).fontSize==='17px');
+  await fold();
+  check('and it is as before',goal().height===58 && !$('.note') && last('room').height===108 && isHot());
+
+  comes('oak',{picture:testIcon});
+  check('a new number with every card',keys()===2 && sent.filter(m => m.type==='keys').map(m => m.card).join()==='1,1,2');
+  check('with a photo its title is small',large('.body b')===15 && type('.body b').opacity==='0.86' && type('.body b').fontWeight==='500' && box($('.q')).y>=box($('.body')).bottom);
+  await fold();
+
+  // The pointer lay there before the card came.
+  tracker.pointer(innerWidth-100,250); comes('ash'); await landed();
+  check('a pointer that only lies there does not stop the clock',pace()==='running' && !$('.item.hover'));
+  tracker.pointer(innerWidth-101,250);
+  check('the pointer on the card stops it',pace()==='paused');
+  await clock().ready;
+  const time = clock().currentTime;
+  show([thread('ash',[asks('ash')]),...rest]); await wait(60);
+  check('also when a state comes',pace()==='paused' && clock().currentTime===time);
+  point(icon('garden'));
+  check('and on the row',pace()==='paused');
+  await wait(250);
+  check('its own icon does nothing',isPopped() && titles().join()==='Title ash');
+  outside();
+  check('it goes on from there when he leaves',pace()==='running' && clock().currentTime-time<60);
+
+  // On the way to the menu bar.
+  const {card:number} = last('keys');
+  point(icon('pond')); await wait(40); outside(); await wait(150);
+  check('an icon he only crosses changes nothing',isPopped() && titles().join()==='Title ash' && card()===number);
+  point(icon('pond')); check('nor one he has just reached',isPopped());
+  await wait(140);
+  check('another icon after a rest',$('.fan') && !isPopped() && titles().join()==='Title fern' && !$('.clock,kbd') && keys()===0);
+  await arrived(); await leave();
+  check('that card closes as always',!$('.fan'));
+
+  const start = real(); comes('birch');
+  check('the first second is his: only the icons are hot',isRowHot() && keys()===2);
+  tracker.press(1,card()); $('.ans button')?.click(); $('.hit')?.click();
+  check('and neither a shortcut nor a click counts',isPopped() && !$('.note') && !last('open'));
+  await until(isHot,2000);
+  check('after that all of it is hot',isHot() && real()-start>=1000);
+  tracker.press(1,card()-1); tracker.press(3,card()); tracker.press(1);
+  check('a press for another card does nothing',isPopped() && !$('.note'));
+  tracker.press(1,card());
+  check('an answer folds it',!$('.fan') && notes()==='Sending: Yes' && isShown($('.note .undo')) && keys()===0);
+  await fold();
+  check('with Undo under the row',hangsUnder() && goal().height===58);
+  tracker.press(1,card());
+  check('and the shortcut is over',notes()==='Sending: Yes');
+  later(); $('.undo')?.click();
+  check('Undo takes it back',!$('.note') && !!icon('garden').querySelector('.dot') && !last('answer'));
+
+  // A click that is meant for his app, where the tools come out with the card.
+  for (const [tool,type] of [['.find','typing'],['.tuck','tuck']]) {
+    const were = count(type);
+    comes('birch'); await wait(300);
+    press(...middle($(tool)));
+    check('it does nothing there: '+tool,isPopped() && count(type)===were);
+    tracker.stopTyping(); tracker.tuck(false); await turned(); await fold(); later();
+  }
+  const opens = count('open');
+  comes('birch'); await wait(300);
+  press(...middle(icon('pond')));
+  check('another icon takes a click also then',count('open')===opens+1 && last('open').id==='fern');
+  end('open'); await fold();
+
+  // Two sessions of one thread ask, and the older one is new.
+  const bed = (...sessions) => show([thread('bed',sessions),...rest]);
+  bed(runs('rose'),asks('lily')); bed(asks('rose'),asks('lily')); announce('rose');
+  check('the older session of a thread',isPopped() && text('.q')==='Water the rose?' && titles().join()==='Title rose');
+  bed(asks('rose'),asks('lily'));
+  check('and it stays that one',text('.q')==='Water the rose?');
+  later(); tracker.press(2,card()); await fold();
+  bed(asks('rose'),runs('lily')); bed(asks('rose'),asks('lily')); announce('lily'); later(); tracker.press(1,card());
+  check('its answer goes to it',count('answer')===1 && last('answer').id==='rose' && last('answer').text==='No' && last('answer').ask==='rose1');
+  end('answer'); later(); $('.undo')?.click(); await fold(); await until(() => !$('.note'));
+
+  // The next look at the sessions can group them in another way.
+  for (const [who,left] of [['another one that asks',[thread('bed',[asks('lily')])]],['nobody',[]]]) {
+    bed(runs('rose'),asks('lily')); bed(asks('rose'),asks('lily')); announce('rose'); later();
+    const was = isPopped(), number = card();
+    show([...left,thread('rose',[asks('rose')]),...rest]);
+    check('it folds when its session leaves the thread, with '+who+' left there',was && !$('.fan') && keys()===0);
+    later(); tracker.press(1,number);
+    check('and the shortcut answers nobody then, with '+who,!$('.note'));
+    later(); $('.undo')?.click(); await fold();
+  }
+
+  comes('elm',{ask:{question:'Which one?',answers:['Oak','Elm','Fir']}});
+  check('three answers',buttons()==='⌥1Oak|⌥2Elm|⌥3Fir' && keys()===3);
+  const whole = [$('kbd').offsetWidth,$('kbd').offsetHeight].join();
+  later(); tracker.press(3,card());
+  check('the third one too',notes()==='Sending: Fir');
+  later(); $('.undo')?.click(); await fold();
+  comes('elm',{ask:{question:'Which one?',answers:['Warm','Cool','Both']}});
+  const tops = $$('.ans button').map(b => b.offsetTop);
+  check('three short answers fit on one line',tops.length===3 && new Set(tops).size===1);
+  await fold();
+  comes('elm',{ask:{question:'Which one?',answers:['Oak','Elm','Fir','Ash']}});
+  check('at most three',buttons()==='⌥1Oak|⌥2Elm|⌥3Fir|Ash' && keys()===3);
+  await fold();
+  comes('elm',{ask:{question:'What now?',answers:['Put the whole thing live now and tell everybody about it','No']}});
+  check('a long answer leaves its shortcut whole',$('.ans button').offsetHeight>45 && [$('kbd').offsetWidth,$('kbd').offsetHeight].join()===whole);
+  await fold();
+  comes('elm',{app:'Zed'});
+  check('one button outside Orca',buttons()==='⌥1Open in Zed' && keys()===1);
+  later(); tracker.press(1,card());
+  check('and it opens the session',last('open')?.id==='elm' && !$('.fan') && keys()===0);
+  show([thread('elm',[asks('elm')]),thread('yew',[runs('yew')]),...rest]); show([thread('elm',[asks('elm')]),thread('yew',[asks('yew')]),...rest]); announce('yew');
+  check('no card while that click is still carried out',!$('.fan'));
+  end('open'); await fold();
+  comes('elm',{app:'Zed',answerTo:'t1'});
+  check('outside Orca with a target it has its answers',buttons()==='⌥1Yes|⌥2No' && keys()===2 && text('.in')==='in Zed');
+  later(); tracker.press(2,card());
+  check('and a shortcut answers',!$('.fan') && notes()==='Sending: No' && isShown($('.note .undo')));
+  later(); $('.undo')?.click(); await fold();
+  comes('elm',{app:'Zed',answerTo:'t1'}); await landed(); later();
+  const visited = count('open');
+  show([thread('elm',[asks('elm',{app:'Zed'})]),...rest]); tracker.press(1,card());
+  check('without its target the card stays, and takes no shortcut at once',isPopped() && buttons()==='⌥1Open in Zed' && keys()===1 && count('open')===visited);
+  await fold();
+  comes('elm',{app:''});
+  check('none in an app that is not known',isPopped() && !buttons() && keys()===0);
+  await fold();
+
+  const atMenu = {atMenu:true,ask:undefined};
+  comes('fir',atMenu);
+  check('a menu',text('.q')==='Waiting at a menu' && buttons()==='⌥1Open in Orca' && keys()===1);
+  later(); tracker.press(1,card());
+  check('opens in Orca',last('open').id==='fir'); end('open'); await fold();
+  tracker.pointer(innerWidth-300,300); await openCard(icon('garden'));
+  check('a card he opens himself has none there, nor shortcuts',text('.q')==='Waiting at a menu' && !buttons() && !$('kbd,.clock') && keys()===0);
+  await leave();
+  comes('fir',{...atMenu,app:'Warp'});
+  check('a menu in another app',buttons()==='⌥1Open in Warp');
+  later();
+  $('.item')?.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+  check('his right-click menu stops the clock too',last('menu')?.name==='Title fir' && pace()==='paused');
+  tracker.menuEnded(false); outside();
+  check('until it is gone',isPopped() && pace()==='running');
+  await fold();
+  // Its working session is one he has to say yes to before it goes.
+  comes('fir',{...atMenu,working:true}); later();
+  const deletes = count('delete');
+  $('.bin')?.click();
+  check('the shortcuts never say yes to a removal',buttons()==='Yes, remove|Keep it' && keys()===0 && pace()==='paused');
+  tracker.press(1,card());
+  check('nor to one from before',count('delete')===deletes && isPopped());
+  later(); $$('.ans button')[1]?.click();
+  check('he keeps it and all is back',buttons()==='⌥1Open in Orca' && keys()===1 && pace()==='running');
+  later(); $('.bin')?.click(); later(); $('.ans button')?.click();
+  check('a removal ends the card',!$('.fan') && count('delete')===deletes+1 && notes()==='Removed “Title fir”' && keys()===0);
+  later(); $('.undo')?.click(); tracker.deleteEnded(last('delete').action,{}); await fold();
+
+  // An Undo from before brings another session of the project back.
+  show([thread('oak',[runs('oak')]),...rest]); await openCard(icon('garden')); later();
+  $('.item[data-thread=moss] .bin')?.click(); await leave();
+  show([thread('oak',[asks('oak')]),...rest]); announce('oak'); later(); $('.note .undo')?.click();
+  show([thread('oak',[asks('oak')]),...rest]); tracker.deleteEnded(last('delete').action,{});
+  check('it stays the card of one session',isPopped() && titles().join()==='Title oak' && !isShown($('.more')));
+  await fold();
+
+  const typings = count('typing');
+  comes('reed',{ask:{question:'Which reed?',answers:[]}});
+  check('no ready answers',buttons()==='⌥1Say anything|Send' && keys()===1 && count('typing')===typings);
+  later(); tracker.press(1,card());
+  check('the shortcut puts his cursor there',last('typing')?.on===true && document.activeElement===$('.ans input') && pace()==='paused' && keys()===0);
+  outside(); await wait(400);
+  check('while he writes it waits',isPopped() && pace()==='paused' && !!$('.ans input'));
+  key('Escape'); key('Escape','keyup');
+  check('Escape gives the keyboard back, and the clock goes on',last('typing').on===false && isPopped() && pace()==='running' && keys()===1);
+  tracker.press(1,card());
+  check('and the shortcut counts again at once',!!$('.ans input') && last('typing').on===true);
+  if (!$('.ans input')) { later(); tracker.press(1,card()); }
+  $('.ans input').value = 'The tall one'; key('Enter'); key('Enter','keyup');
+  check('what he writes folds it too',!$('.fan') && notes()==='Sending: The tall one' && last('typing').on===false);
+  later(); $('.undo')?.click(); await fold();
+
+  // A shortcut can't hit another button because something has moved. Only other answers hold it back.
+  comes('pine'); await landed(); later();
+  show([thread('pine',[asks('pine',{page:'trees'})]),...rest]); tracker.press(1,card());
+  check('a shortcut counts right after the layout has changed',!$('.fan') && notes()==='Sending: Yes');
+  later(); $('.undo')?.click(); await fold();
+  comes('pine'); await landed(); later();
+  const before = count('open');
+  show([thread('pine',[asks('pine',{app:'Zed'})]),...rest]); tracker.press(1,card());
+  check('but not right after the answers have',isPopped() && buttons()==='⌥1Open in Zed' && count('open')===before);
+  later(); tracker.press(1,card());
+  check('a moment later it does',count('open')===before+1 && last('open').id==='pine');
+  end('open'); await fold();
+
+  // A state in the middle of the opening.
+  for (const ms of [0,80,300]) {
+    comes('plum'); await wait(ms);
+    check('after '+ms+' ms the same question restarts nothing',leavesMotion(() => show([thread('plum',[asks('plum')]),...rest])) && isPopped());
+    await landed();
+    check('and the card gets there, after '+ms+' ms',isPopped() && isAt(surface,goal()) && box($('.photo')).width===310 && box($('.photo')).y===goal().y+90+4 && keys()===2);
+    await fold();
+    comes('plum'); await wait(ms);
+    show([thread('plum',[runs('plum')]),...rest]);
+    check('after '+ms+' ms it folds without its question',!$('.fan') && keys()===0);
+    tracker.leave(); await landed();
+    check('and leaves nothing behind, after '+ms+' ms',!document.querySelector('.fan,.paint,.flying,.clock') && isAt(surface,goal()) && goal().height===58 && isHot() && last('room').height===108);
+  }
+
+  comes('sage'); await landed();
+  show([thread('sage',[asks('sage',{title:'Other title',reply:'woken'})]),...rest]);
+  check('the same words in another reply leave it open',isPopped() && titles().join()==='Other title');
+  show([thread('sage',[runs('sage')]),...rest]);
+  check('the question is gone',!$('.fan') && keys()===0);
+  await fold();
+  comes('sage'); await landed();
+  show([thread('sage',[asks('sage',{reply:'other',ask:{question:'Cut the sage?',answers:['Yes','No']}})]),...rest]);
+  check('another question is not this card',!$('.fan') && keys()===0);
+  announce('sage');
+  check('it has one of its own',isPopped() && text('.q')==='Cut the sage?' && isRowHot());
+  await fold();
+  comes('sage'); await landed(); show(rest);
+  check('and a session that is gone takes its card along',!$('.fan') && keys()===0);
+  await fold();
+
+  // What he has under way.
+  const quiet = what => { show([thread('dill',[runs('dill')]),...rest]); show([thread('dill',[asks('dill')]),...rest]); announce('dill'); check('only a dot '+what,!isPopped() && !!icon('garden').querySelector('.dot')); };
+  point(icon('garden')); quiet('while he points at the row'); tracker.leave(); await arrived();
+  await openCard(icon('pond')); quiet('while he has a card open'); await leave();
+  $('.find')?.click(); quiet('while Find is open'); $('.find')?.click(); tracker.leave(); await arrived();
+  comes('oak'); later(); tracker.press(1,card()); await landed(); point($('.note'));
+  quiet('while he points at a note'); tracker.leave(); later(); $('.undo')?.click(); await landed();
+  for (const when of ['later','never']) {
+    show([thread('dill',[runs('dill')]),...rest]); show([thread('dill',[asks('dill')]),...rest]); tracker.announce({fresh:['dill'],seen:[],when});
+    check('none with '+when,!$('.fan'));
+  }
+
+  // The switch in the menu acts at once.
+  const switchOff = () => tracker.announce({fresh:[],seen:[],when:'never'});
+  comes('teal'); later(); const teal = card();
+  switchOff();
+  check('switched off it folds',!$('.fan') && keys()===0 && card()===teal && !!icon('garden').querySelector('.dot'));
+  tracker.press(1,teal);
+  check('and the shortcut is over then',!$('.note'));
+  await fold();
+  comes('teal',{ask:{question:'Which teal?',answers:[]}}); later(); tracker.press(1,card());
+  const wasWriting = last('typing').on;
+  switchOff(); await landed();
+  check('also while he writes, and the keyboard goes back',wasWriting && !$('.fan') && last('typing').on===false && keys()===0);
+  await fold();
+  comes('teal'); later(); tracker.press(1,card()); switchOff(); later();
+  const taken = count('keys');
+  $('.undo')?.click();
+  check('Undo only cancels while it is off',!$('.fan') && !$('.note') && count('keys')===taken && !!icon('garden').querySelector('.dot'));
+  await fold(); await openCard(icon('garden')); switchOff();
+  check('a card he opened himself stays',!!$('.fan') && !isPopped() && titles().includes('Title teal') && count('keys')===taken);
+  await leave();
+
+  // Each ends it for good. Swift names a question only once.
+  const ends = [
+    ['pull',() => pullByIcon(innerWidth-260,200,false),() => { tracker.drop(); pullByIcon(innerWidth-14-rowWidth($$('.p').length)+29,35); }],
+    ['tuck',() => tracker.tuck(true),() => tracker.tuck(false)],
+    ['grey',() => show([thread('rue',[asks('rue')]),...rest],{problem:"Can't read Orca"}),() => show([thread('rue',[asks('rue')]),...rest])]
+  ];
+  for (const [what,act,back] of ends) {
+    comes('rue');
+    const was = isPopped();
+    act();
+    check(what+' ends it',was && !$('.fan') && keys()===0);
+    announce('rue');
+    check('no card meanwhile: '+what,!$('.fan'));
+    back(); await turned(); tracker.leave(); await landed();
+    announce();
+    check('nor afterwards: '+what,!$('.fan') && keys()===0 && goal().right===innerWidth-14);
+  }
+
+  // He answers with the pointer at rest on its icon.
+  comes('oak'); await landed(); point(icon('garden')); later(); tracker.press(1,card()); await landed(); await wait(200);
+  check('nothing unfolds under a pointer that rests',!$('.fan') && notes()==='Sending: Yes');
+  tracker.leave(); later(); $('.undo')?.click(); await arrived();
+
+  for (const [corner,x,y] of [['tl',0,0],['bl',0,innerHeight],['br',innerWidth,innerHeight],['tr',innerWidth,0]]) {
+    pullByIcon(x,y); tracker.leave(); await arrived();
+    const resting = goal();
+    comes('oak',{picture:testIcon});
+    check(corner+': only the icons are hot at first',isRowHot() && JSON.stringify(last('hot').rects[0])===JSON.stringify(resting));
+    const from = $('.photo'), begins = from.getAnimations()[0], way = corner[0]==='b' ? -16 : 16;
+    if (begins) { begins.pause(); begins.currentTime = 0; }
+    check(corner+': out of its icon',still ? !begins : middle(from).every((at,axis) => Math.abs(at-middle(icon('garden'))[axis])<1));
+    check(corner+': the words come towards the row',still || new DOMMatrix(getComputedStyle($('.q')).transform).m42===way);
+    begins?.play();
+    await landed();
+    const r = goal();
+    check(corner+': inside the page, and the clock runs',!!$('.shape.up')===(corner[0]==='b') && !!$('.shape.left')===(corner[1]==='l') && isInPage(r) && isAt(surface,r) && pace()==='running' && box($('.clock')).bottom<box($('.fan')).bottom);
+    await fold();
+    check(corner+': and back',isAt(surface,resting) && !$('.fan'));
+  }
+  await leave();
+
+  // With space on both sides it opens around the icons, and nothing of it still has to find the middle.
+  for (const [corner,x] of [['tr',innerWidth/2+10],['tl',innerWidth/2-70]]) {
+    pullByIcon(x,80); tracker.leave(); await arrived();
+    const at = box($('.icons')), centre = at.x+at.width/2;
+    const isAround = () => isAt($('.icons'),at) && ['.fan','.q','.ans','.clock'].every(part => Math.abs(box($(part)).x+$(part).offsetWidth/2-centre)<1);
+    comes('oak',{picture:testIcon});
+    check(corner+': it opens in its place, in the middle of the page too',isPopped() && !!$('.shape.left')===(corner==='tl') && throughout(isAround));
+    await landed();
+    check(corner+': and it is there at the end',isAround() && Math.abs(middle(surface)[0]-centre)<1);
+    await fold();
+  }
+  // ---- part queue
+  // The page's own time, which a check can move on: the minute, the 5 s after a call and the first second are read from it.
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  performance.now = () => real()+ahead;
+  const later = (seconds=1) => { ahead += 1000*seconds; };
+  // The 5 s of an Undo and of a note and the 1.5 s of a "Sent" are timers. The part `answers` measures them, and here what starts them can make them short.
+  const timer = window.setTimeout;
+  let isShort = false;
+  window.setTimeout = (act,ms) => timer(act,isShort && ms>=1500 ? 100 : ms);
+  const shortly = act => { isShort = true; act(); isShort = false; };
+  const home = {oak:'garden',elm:'garden',ash:'pond',fir:'meadow',reed:'yard'}, projects = [...sample.projects,...planted('meadow','yard')];
+  // Who is there and what it does. Each has a thread of its own.
+  let all = Object.fromEntries(['oak','elm','ash','fir'].map(id => [id,runs(id)])), waits = 0;
+  const set = (changes={},more={}) => { all = {...all,...changes}; show(Object.keys(all).filter(id => all[id]).map(id => thread(id,[all[id]],home[id])),{projects,...more}); };
+  const says = (when,fresh=[],seen=[]) => tracker.announce({fresh,seen,when});
+  // They run, then they ask, one after the other, and Swift says that this is new.
+  const come = (ids,{when='now',seen=[],...more}={}) => {
+    set(Object.fromEntries(ids.map(id => [id,runs(id)])));
+    set(Object.fromEntries(ids.map(id => [id,asks(id,{since:++waits,...more})])));
+    says(when,ids,seen);
+  };
+  const icon = id => $(`.p[data-pj=${home[id]}]`), hasDot = id => !!icon(id)?.querySelector('.dot');
+  const who = () => isPopped() ? $('.item').dataset.thread : '';
+  const others = () => $('.more').hidden ? '' : text('.more');
+  const isDot = (...ids) => !$('.fan') && ids.every(hasDot);
+  // Everything is at its place, and only the time of the card and of an Undo still runs.
+  const landed = async () => {
+    for (const node of $$('.bloom')) for (const a of node.getAnimations()) a.finish();
+    await until(() => document.getAnimations().every(a => a.effect.target.matches('.clock,.time')));
+    await wait(20);
+  };
+  const fold = async () => { if (clock()) clock().currentTime = 7999; await until(() => !$('.fan')); tracker.leave(); await landed(); };
+  // Each a second after the one before, so none is in the card's first.
+  const push = n => { later(); tracker.press(n,card()); };
+  const click = selector => { later(); $(selector)?.click(); };
+  // Nobody asks, nothing is open or on its way, and the last card is more than a minute ago. Only what went wrong may still hang there.
+  const anew = async () => {
+    click('.undo'); tracker.hold(false);
+    shortly(() => { for (const {type,action} of [...sent]) if (type==='answer' || type==='open') tracker.actionEnded(action,null); });
+    set({oak:runs('oak'),elm:runs('elm'),ash:runs('ash'),fir:runs('fir'),reed:null});
+    tracker.leave(); says('never'); later(61);
+    await until(() => !/Sending|Sent/.test(notes())); await landed();
+  };
+  const typed = 'Something is typed there already';
+  // The last answers on their way, first to last. Each is told how it went.
+  const onTheirWay = n => sent.filter(m => m.type==='answer').slice(-n).map(({action}) => message => tracker.actionEnded(action,message));
+
+  await anew();
+  // One per minute.
+  {
+    come(['oak']);
+    const opened = performance.now(), at = seconds => { ahead += opened+1000*seconds-performance.now(); };
+    check('the first one opens its card',who()==='oak' && !others());
+    await fold();
+    at(59); come(['ash']);
+    check('a second one within the minute is only a dot',isDot('ash'));
+    at(61); says('now');
+    check('also once the minute is over',isDot('ash'));
+    come(['fir']);
+    check('a new one then opens its card',who()==='fir' && !others());
+  }
+
+  // A call, a game, or a locked screen.
+  await anew(); come(['oak'],{when:'later'}); later(3); come(['ash'],{when:'later'});
+  check('in a call nothing opens',isDot('oak','ash'));
+  later(4); says('now');
+  check('nor 4 s after it',isDot('oak','ash'));
+  later(2); says('now');
+  check('6 s after it the one that waits longest opens, and the other one counts',who()==='oak' && others()==='1 more');
+  await anew(); come(['oak'],{when:'later'}); come(['ash'],{when:'later'}); set({oak:runs('oak')}); later(6); says('now');
+  check('one he has answered by then is out',who()==='ash' && !others());
+  await anew(); come(['oak']); come(['ash'],{when:'later'});
+  check('one that comes in a call does not count on the open card',who()==='oak' && !others());
+  await fold(); later(61); says('later'); says('now');
+  check('it waits for the call',isDot('ash'));
+  later(6); says('now');
+  check('and opens a card of its own when that and the minute are over',who()==='ash' && !others());
+  await anew(); come(['oak']); come(['ash'],{when:'later'}); later(6); says('now');
+  check('or counts on the card that is still open',who()==='oak' && others()==='1 more');
+  await anew(); come(['oak']); come(['ash'],{when:'later'}); await fold(); later(6); says('now');
+  check('a call that ends within the minute leaves a dot',isDot('ash'));
+  later(61); says('now');
+  check('for good',isDot('ash'));
+
+  // In front of him, switched off, tucked away, grey.
+  await anew(); come(['oak'],{seen:['oak']});
+  check('none for the session in front of him',isDot('oak'));
+  says('now');
+  check('nor when he has gone on from there',isDot('oak'));
+  come(['ash','fir'],{seen:['ash']});
+  check('it keeps no other one back, and does not count there',who()==='fir' && !others());
+  await anew(); come(['oak'],{when:'later'}); says('later',[],['oak']); later(6); says('now');
+  check('nor for one he has seen while it waited',isDot('oak'));
+  await anew(); come(['oak'],{when:'never'});
+  check('none while it is switched off',isDot('oak'));
+  says('now');
+  check('nor when he switches it on',isDot('oak'));
+  const hides = [
+    ['switched off',() => says('never'),() => {}],
+    ['tucked away',() => tracker.tuck(true),() => tracker.tuck(false)],
+    ['grey',() => set({},{problem:"Can't read Orca"}),() => set()]
+  ];
+  for (const [what,act,back] of hides) {
+    await anew(); come(['oak'],{when:'later'}); act(); says(what==='switched off' ? 'never' : 'now',['ash']); await turned();
+    check('nothing opens: '+what,!$('.fan'));
+    back(); await turned(); later(6); says('now');
+    check('nor afterwards, also what waited before: '+what,isDot('oak'));
+    come(['fir']);
+    check('but the next new one does: '+what,who()==='fir' && !others());
+  }
+  await anew(); come(['oak'],{when:'later'});
+  tracker.tuck(true); await turned(); tracker.tuck(false); await turned(); later(6); says('now');
+  check('tucked and back between passes, a waiting question stays a dot',isDot('oak'));
+
+  // He is using the row.
+  const uses = [
+    ['he points at it',() => point(icon('ash')),() => {}],
+    ['he has a card open',() => openCard(icon('ash')),leave],
+    ['Find is open',() => $('.find').click(),() => click('.find')],
+    ['he pulls it',() => pullByIcon(innerWidth-260,200,false),() => { tracker.drop(); pullByIcon(innerWidth-14-rowWidth($$('.p').length)+29,35); }],
+    ['a click of his is carried out',() => icon('ash').click(),() => end('open')]
+  ];
+  for (const [what,act,back] of uses) {
+    await anew(); await act(); come(['oak']);
+    check('only a dot while '+what,!isPopped() && hasDot('oak'));
+    await back(); tracker.leave(); await landed(); says('now');
+    check('and none after that: '+what,isDot('oak'));
+  }
+
+  // The button with the others.
+  await anew(); come(['oak']); come(['fir'],{since:waits+9}); come(['ash'],{since:waits+3});
+  check('two that come while it is open',who()==='oak' && others()==='2 more' && $('.more').title==='2 more, show the next' && $('.more').ariaLabel===$('.more').title);
+  $('.more')?.click();
+  check('the button takes no click in the first second',who()==='oak');
+  await landed();
+  check('it is there to be seen and clicked',isShown($('.more')) && box($('.more')).right<=box($('.photo')).right);
+  const shown = card();
+  click('.more');
+  check('it shows the one that waits longest',who()==='ash' && text('.q')==='Water the ash?' && others()==='2 more' && card()===shown+1 && keys()===2 && pace()==='running');
+  click('.more'); const third = who();
+  click('.more');
+  check('and goes round',third==='fir' && who()==='oak' && others()==='2 more');
+  click('.more'); come(['elm'],{since:waits+9});
+  check('another one comes in the middle of that',who()==='ash' && others()==='3 more');
+  click('.more'); click('.more');
+  check('its turn is before the first one again',who()==='elm');
+  set({ash:runs('ash')});
+  check('one he has answered in its app is out',who()==='elm' && others()==='2 more');
+  await fold(); later(61); says('now');
+  check('when it folds they are dots',isDot('oak','fir') && !isShown($('.more')));
+  await anew(); come(['oak','ash']); set({oak:runs('oak')});
+  check('answered in its app the card folds, also with another one that waits',isDot('ash') && keys()===0);
+  await anew(); come(['oak','ash','fir'],{since:5}); const turns = [who()];
+  for (let i=0; i<3; i++) { click('.more'); turns.push(who()); }
+  check('three that ask since the same moment all have their turn',new Set(turns).size===3 && turns[3]===turns[0]);
+  await anew(); set({ash:asks('ash',{since:1})}); come(['oak']); come(['fir']);
+  check('an old question does not count',who()==='oak' && others()==='1 more');
+  click('.more');
+  check('nor does it have a turn',who()==='fir' && others()==='1 more');
+
+  // After an answer.
+  await anew(); come(['oak','ash']);
+  check('two at once',who()==='oak' && others()==='1 more');
+  await landed();
+  const {card:old} = last('keys'), answered = count('answer'), opens = count('open');
+  tracker.pointer(...middle($('.photo'))); push(1);
+  check('after an answer the next question is on the card',who()==='ash' && text('.q')==='Water the ash?' && titles().join()==='Title ash' && text('.name span')==='pond' && !others());
+  check('with a number and a clock of its own',card()===old+1 && keys()===2 && pace()==='running' && clock().currentTime<500);
+  const way = $('.fan')?.getAnimations()[0]?.effect.getKeyframes()[0], side = Math.sign(middle(icon('ash'))[0]-middle(icon('oak'))[0]);
+  check('it comes from the side of its icon, or only fades',(still ? !way?.transform : way?.transform===`translateX(${44*side}px)`) && !$('.photo')?.getAnimations().length);
+  check('all of the card is hot, for his pointer may be on it',isHot());
+  tracker.press(1,old); tracker.press(1,card()); for (const button of ['.ans button','.hit','.find','.tuck']) $(button)?.click();
+  check('and nothing counts in its first second',who()==='ash' && notes()==='Sending: Yes' && count('answer')===answered && count('open')===opens);
+  await landed();
+  check('Undo of the first hangs under it',hangsUnder() && isShown($('.note .undo')) && isInHot($('.note .undo')) && isAt(surface,goal()));
+  push(2);
+  check('the second answer sends the first at once, and it folds',!$('.fan') && keys()===0 && count('answer')===answered+1 && last('answer').id==='oak' && notes()==='Sending: Yes|Sending: No');
+  await anew(); come(['oak','ash']); come(['fir'],{ask:{question:'Water the fir now, or wait for the evening, when it is cool again and the wind is gone?',answers:['Yes','No']}});
+  push(1); await landed();
+  const {height:low} = goal(); point($('.note')); push(1); await landed();
+  check('a taller card gets its height, also when he points at the note under it',who()==='fir' && goal().height>low+40 && isAt(surface,goal()) && $('.fan').scrollHeight===$('.fan').clientHeight && $$('.ans button').every(isReachable));
+  check('and the notes make space for it',hangsUnder());
+  await anew(); come(['oak','elm']); push(1);
+  check('the next one in the same project',who()==='elm' && text('.q')==='Water the elm?' && text('.name span')==='garden');
+  await landed();
+  check('is at its place',isAt(surface,goal()) && box($('.photo')).width===310 && document.querySelectorAll('.fan').length===1);
+  await anew();
+  show([thread('bed',[runs('rose'),runs('lily')])]); show([thread('bed',[asks('rose',{since:1}),asks('lily',{since:2})])]); says('now',['rose','lily']); push(1);
+  check('the next one in the same thread',isPopped() && text('.q')==='Water the lily?' && titles().join()==='Title lily' && !others());
+  await anew(); come(['oak']); come(['reed']);
+  check('one in a project without an icon counts',!icon('reed') && others()==='1 more');
+  push(1);
+  check('and opens like any other',who()==='reed' && names()==='garden,meadow,pond,yard' && icon('reed').ariaExpanded==='true' && hasDot('reed'));
+  const visits = count('open'); icon('ash').click();
+  check('an icon that has moved for it takes no click at once',count('open')===visits);
+  await landed();
+  check('the row has made space for it, and the ring has gone along',isAt(surface,goal()) && $$('.p').every(p => box(p).x>=goal().x) && middle($('.ring')).every((at,axis) => Math.abs(at-middle($('.p[aria-current]'))[axis])<.6));
+  await anew(); come(['oak','ash'],{app:'Zed'}); push(1);
+  check('"Open in Zed" always folds it',!$('.fan') && last('open').id==='oak' && keys()===0 && !$('.note'));
+  end('open'); await landed(); later(61); says('now');
+  check('and the other one is a dot',isDot('ash'));
+
+  // Undo.
+  await anew(); come(['oak']);
+  const began = performance.now(); push(1); await landed();
+  check('with nothing left it folds',!$('.fan') && notes()==='Sending: Yes');
+  const number = card(), sentSoFar = count('answer');
+  point($('.undo')); click('.undo');
+  check('Undo brings the card back with a new clock',who()==='oak' && !$('.note') && card()===number+1 && keys()===2 && pace()==='running' && clock().currentTime<500 && count('answer')===sentSoFar);
+  await landed();
+  check('all of it, though his pointer is where the note was',isAt(surface,goal()) && box($('.photo')).width===310 && box($('.clock')).bottom<goal().bottom);
+  await fold(); ahead += began+61000-performance.now(); come(['ash']);
+  check('that starts no new minute',who()==='ash');
+  await anew(); come(['oak','ash','fir']); push(1); const second = who(); click('.undo');
+  check('after going on it brings the first one back, and the second counts again',second==='ash' && who()==='oak' && others()==='2 more' && !$('.note'));
+  click('.more');
+  check('and is the next one',who()==='ash');
+  await anew(); set({oak:asks('oak')}); await openCard(icon('oak')); $('.ans button')?.click(); await leave(); click('.undo');
+  check('Undo on a card he opened himself only cancels',isDot('oak') && !$('.note'));
+  await anew(); come(['oak']); push(1); await landed(); await openCard(icon('ash')); click('.note .undo');
+  check('and so it does over a card he has opened since',!isPopped() && titles().join()==='Title ash' && !$('.note') && hasDot('oak'));
+  await leave();
+
+  // An answer that can't be sent. The next answer sends it at once.
+  await anew(); come(['oak','ash']); push(1); push(1); await landed();
+  shortly(() => end('answer',typed));
+  check('an answer that fails opens its card, within the minute too',who()==='oak' && text('.error')===typed && text('.q')==='Water the oak?' && keys()===2 && notes()==='Sending: Yes');
+  tracker.pointer(...middle($('.photo'))); await wait(300);
+  check('the reason stays as long as the card',who()==='oak' && text('.error')===typed);
+  tracker.leave(); await fold();
+  check('and goes with it',isDot('oak') && !notes().includes(typed));
+  await anew(); come(['oak','ash','fir']); push(1); push(1);
+  check('two answers, and the third question is on the card',who()==='fir' && last('answer').id==='oak');
+  end('answer',typed);
+  check('the first one fails and takes its place',who()==='oak' && text('.error')===typed && others()==='1 more');
+  await anew(); come(['oak','ash','fir']); push(1); push(1); await landed();
+  const {card:held} = last('keys'); tracker.pointer(...middle($('.photo'))); end('answer','Not under his pointer');
+  check('but nothing changes on a card he points at',who()==='fir' && card()===held && others()==='1 more' && notes().includes('Not under his pointer'));
+  await anew(); come(['oak','ash']); push(1); push(1); await landed(); point($('.undo')); end('answer','Not above that note');
+  check('nor does one open above a note he points at',!$('.fan') && notes().includes('Not above that note') && isShown($('.undo')));
+  await anew(); come(['oak','ash']); push(1); push(1); tracker.tuck(true); await turned(); end('answer','Not while it is small');
+  check('none while it is tucked away',!$('.fan') && notes().includes('Not while it is small'));
+  tracker.tuck(false); await turned(); says('now');
+  check('nor when he brings it back',!$('.fan') && hasDot('oak'));
+  await anew(); set({oak:asks('oak'),elm:asks('elm')}); await openCard(icon('oak'));
+  $('.ans button')?.click(); $('.item:nth-child(2) .ans button')?.click(); await leave(); end('answer','Not on his own card');
+  check('nor for an answer on a card he opened himself',!$('.fan') && notes().includes('Not on his own card'));
+
+  // The same in a call. Of the rules for a new question only the minute doesn't count here.
+  {
+    await anew(); come(['oak','ash']); const start = performance.now();
+    push(1); push(1); await landed(); says('later');
+    shortly(() => end('answer','Typed in a call'));
+    check('in a call it opens nothing, and the note says why',isDot('oak') && notes().includes('Typed in a call'));
+    come(['fir'],{when:'later'}); await wait(300); later(4); says('now');
+    check('nor within 5 s after it',isDot('oak','fir') && !notes().includes('Typed in a call'));
+    later(2); says('now');
+    check('then it comes before all that waits, with its reason and within the minute',performance.now()-start<30000 && who()==='oak' && text('.error')==='Typed in a call' && others()==='1 more');
+    await fold(); ahead += start+61000-performance.now(); come(['elm']);
+    check('that starts no new minute either',who()==='elm');
+  }
+  await anew(); come(['oak','ash']); push(1); push(1); says('later'); later(8); end('answer',typed);
+  check('when Swift is late the call still counts',isDot('oak'));
+  says('now');
+  check('until it says that it is over',who()==='oak' && text('.error')===typed);
+  await anew(); come(['oak','ash','fir']); push(1); push(1); says('later'); end('answer',typed);
+  check('in a call it takes no place on an open card',who()==='fir' && !others());
+  later(6); says('now');
+  check('after the call it does',who()==='oak' && text('.error')===typed && others()==='1 more');
+  await anew(); come(['oak','ash']); push(1); push(1); says('later'); end('answer',typed); await landed(); await openCard(icon('oak'));
+  const hasRead = text('.item[data-thread=oak] .error')===typed;
+  await leave(); later(6); says('now');
+  check('it does not come once he has read it on a card he opened himself',hasRead && !$('.fan'));
+  for (const [what,act,back] of hides) {
+    await anew(); come(['oak','ash']); push(1); push(1); says('later'); end('answer','Before it was '+what);
+    act(); says(what==='switched off' ? 'never' : 'now'); await turned(); back(); await turned(); later(6); says('now');
+    check('it is forgotten once it is '+what,!$('.fan') && hasDot('oak') && notes().includes('Before it was '+what));
+  }
+  await anew(); come(['oak','ash']); push(1); push(1); says('later'); end('answer',typed);
+  tracker.tuck(true); await turned(); tracker.tuck(false); await turned(); later(6); says('now');
+  check('tucked and back between passes, a failed answer leaves its dot and reason',isDot('oak') && notes().includes(typed));
+  await anew(); come(['oak','ash']); push(1); push(1); says('never'); end('answer','Not while it is off');
+  check('none while it is switched off',isDot('oak') && notes().includes('Not while it is off'));
+  await anew(); come(['oak','ash']); push(1); push(1); says('now',[],['oak']); end('answer','He sees it there');
+  check('nor when he has that session in front of him',isDot('oak') && notes().includes('He sees it there'));
+  await anew(); come(['oak','ash']); push(1); push(1); await landed(); point(icon('fir')); end('answer','He is at the row');
+  check('nor while he points at the row',!isPopped() && notes().includes('He is at the row'));
+  await leave();
+
+  // Two answers fail, one right after the other. Each reason stays with its session.
+  await anew(); come(['oak','ash','fir']); push(1); push(1); push(1); await landed();
+  {
+    const [oak,ash] = onTheirWay(2);
+    tracker.hold(false); oak('Oak has words'); await wait(300); ash('Ash has words');
+    check('the second one that fails takes the place of the first',who()==='ash' && text('.error')==='Ash has words' && others()==='1 more');
+    click('.more');
+    check('the first one still says why',who()==='oak' && text('.error')==='Oak has words');
+    click('.more');
+    check('and so does the second',who()==='ash' && text('.error')==='Ash has words');
+    click('.undo'); const taken = who(), hasNone = !text('.error');
+    click('.more');
+    check('also after an Undo in between',taken==='fir' && hasNone && who()==='oak' && text('.error')==='Oak has words' && others()==='2 more');
+    push(1); click('.undo');
+    check('until he answers it again',who()==='oak' && !text('.error') && !notes().includes('Oak has words'));
+    set({ash:asks('ash',{since:all.ash.since,ask:{question:'Cut the ash?',answers:['Yes','No']}})}); click('.more');
+    check('or it asks something else',who()==='ash' && text('.q')==='Cut the ash?' && !text('.error'));
+  }
+  await anew(); come(['oak','ash','fir']); push(1); push(1); push(1); await landed();
+  {
+    const [oak,ash] = onTheirWay(2);
+    tracker.hold(false); shortly(() => { oak('Oak has words'); ash('Ash has words'); }); await wait(300);
+    await fold(); await openCard(icon('oak'));
+    check('one that had to leave the card is there when he opens it himself',text('.item[data-thread=oak] .error')==='Oak has words');
+    await leave(); await openCard(icon('oak'));
+    check('and gone after that',!!$('.item[data-thread=oak]') && !text('.item[data-thread=oak] .error'));
+    await leave(); await openCard(icon('ash'));
+    check('as is the one the card has folded with',!!$('.item[data-thread=ash]') && !text('.item[data-thread=ash] .error'));
+    await leave();
+  }
+
+  // "Open" while an answer is on its way.
+  await anew(); come(['oak'],{app:'Zed'}); tracker.hold(true);
+  const were = count('open'); push(1);
+  check('while an answer goes out "Open" folds the card and waits',!$('.fan') && count('open')===were);
+  later(61); come(['ash']);
+  check('and no card opens meanwhile',isDot('ash'));
+  tracker.hold(false); tracker.hold(false);
+  check('then it opens, once',count('open')===were+1 && last('open').id==='oak');
+  end('open');
+  // Swift frees the row after the first answer, and at once the second one has its turn.
+  await anew(); come(['oak','ash']); come(['fir'],{app:'Zed'}); push(1); shortly(() => push(1));
+  await until(() => last('answer').id==='ash');
+  {
+    const visited = count('open'), [oak,ash] = onTheirWay(2);
+    // Between the two the row is free for a moment.
+    tracker.hold(false); push(1);
+    check('"Open" folds the card and waits, also in that moment',!$('.fan') && count('open')===visited);
+    tracker.hold(false); tracker.hold(true); oak(null);
+    check('"Open" waits for the second one too',count('open')===visited);
+    tracker.hold(false);
+    check('until it has ended',count('open')===visited);
+    ash(typed);
+    check('then it opens',count('open')===visited+1 && last('open').id==='fir');
+    tracker.hold(false);
+    check('and only once',count('open')===visited+1);
+    check('and the answer that failed opens nothing on his way there',!$('.fan'));
+    end('open'); says('now');
+    check('but afterwards',who()==='ash' && text('.error')===typed);
+  }
   // ---- end
   return `${passed} passed${failed.map(f => ` | FAILED ${f}`).join('')}`;
 })()

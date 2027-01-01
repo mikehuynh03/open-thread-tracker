@@ -27,7 +27,7 @@ window.tracker = (() => {
 
   function shown(thread) {
     const open = thread.sessions.filter(s => s.open);
-    return open.findLast(s => s.state === 'needsYou') ?? open.findLast(s => s.state === 'running') ?? open.at(-1);
+    return open.find(s => s.id === popped?.id) ?? open.findLast(s => s.state === 'needsYou') ?? open.findLast(s => s.state === 'running') ?? open.at(-1);
   }
 
   function image(src, fallback) {
@@ -52,6 +52,19 @@ window.tracker = (() => {
   let action = Date.now(), lastOpen;
   // The act that takes him to another project, until a state says he is there, and the photo that flies ahead.
   let going, flown;
+  // The card that opened by itself, or null: its session and what that asks, its number, when it came, its 8 seconds,
+  // whether he has moved the pointer onto it, how many shortcuts it has, whether it took the place of another one,
+  // and the sessions that ask something new beside it, for its "2 more".
+  let popped = null, cards = 0;
+  // What Swift said last: which sessions he has in front of him, and whether a card may come.
+  let told = {seen:[],when:'now'};
+  // The sessions that wait for the end of a call, a game or a locked screen, with a new question or with an answer that couldn't be sent,
+  // and until when that counts as not over.
+  let held = [], failed = [], quietUntil = 0;
+  // Why an answer from such a card couldn't be sent, by session.
+  const reasons = new Map();
+  // When a card last opened by itself.
+  let lastCard = -Infinity;
   // How high the line with the project's name is. 0 while the name is in the row.
   let line = 0;
   const actions = new Map(), errors = new Map();
@@ -198,14 +211,20 @@ window.tracker = (() => {
   function openCard(name,preferred) {
     const threads = threadsFor(name);
     if (!threads.length || tucked || state.problem || name === project?.name) return;
+    const keys = threads.sort((a,b) => rank(a.session)-rank(b.session)).map(t => t.key);
+    unfold(name,preferred ? [preferred,...keys.filter(key => key !== preferred)] : keys);
+  }
+
+  // `own` is what `popped` becomes.
+  function unfold(name,keys,own = null) {
     // The middle, because the icon may still nod or give.
     const middle = name => { const r = rect(icons.get(name)); return r.x+r.width/2; };
-    const x = middle(name), direction = project ? Math.sign(x-middle(project.name)) : 0;
+    const before = project?.name, x = middle(name), direction = before ? Math.sign(x-middle(before)) : 0;
     closeCard(direction);
+    popped = own;
     project = state.projects.find(p => p.name === name);
-    order = threads.sort((a,b) => rank(a.session)-rank(b.session)).map(t => t.key);
-    if (preferred) order = [preferred,...order.filter(key => key !== preferred)];
-    fan = make('div','fan');
+    order = keys;
+    fan = make('div',popped ? 'fan popped' : 'fan');
     fan.onscroll = () => {
       findMoved(true);
       // Something else lies under the pointer now, and Swift is silent while that rests.
@@ -216,11 +235,131 @@ window.tracker = (() => {
     fan.style.setProperty('--on',project.ink === '#fff' ? 'color-mix(in oklab,'+project.colour+',#000 25%)' : '#fff');
     named.after(fan);
     draw();
-    shape.enter(fan,direction);
-    if (line) shape.enter(named,direction);
-    shape.pour(project.colour,x);
+    // Only one that opens from nothing grows out of its icon. Between two it moves like any other card.
+    const photo = popped && !before ? fan.querySelector('.photo') : null;
+    if (photo && !shape.still()) shape.grow(fan,photo,icons.get(name),[named,...fan.querySelectorAll('.body,.q,.ans,.clock')]);
+    else {
+      shape.enter(fan,direction);
+      if (line && name !== before) shape.enter(named,direction);
+    }
+    shape.pour(project.colour,x,!!photo);
     // Between two projects of the same size only the photos move.
-    shape.whenDone(arrived,[surface,fan]);
+    shape.whenDone(arrived,[surface,fan,photo]);
+  }
+
+  const sessionOf = id => state.threads.flatMap(t => t.sessions).find(s => s.id === id && s.open);
+  const wordsOf = s => JSON.stringify([s.atMenu,s.ask?.question,s.ask?.answers]);
+
+  // Of these the sessions that still ask, each once, longest wait first.
+  // Two of the same moment need an order too, or a third one would never get its turn.
+  const asking = ids => [...new Set(ids)].map(sessionOf).filter(s => s && asks(s)).sort((a,b) => a.since-b.since || a.id.localeCompare(b.id)).map(s => s.id);
+
+  // The others of the open card, in the order they get their turn: the one that has waited longest after it, and so round.
+  function others() {
+    const all = asking([popped.id,...popped.next]), at = all.indexOf(popped.id);
+    return [...all.slice(at+1),...all.slice(0,at)];
+  }
+
+  // After each pass Swift says which sessions ask something new, which ones he has in front of him, and whether a card may come now.
+  // A question that gets none here is a red dot for good, since Swift names it only once.
+  function announce({fresh,seen,when}) {
+    told = {seen,when};
+    held = [...held,...fresh].filter(id => !seen.includes(id));
+    if (when === 'never' || tucked || state.problem) {
+      held = [];
+      failed = [];
+    }
+    // Switched off in the menu, which counts at once.
+    if (when === 'never' && popped) fold();
+    if (when === 'later') quietUntil = performance.now()+5000;
+    decide();
+  }
+
+  // An answer that couldn't be sent comes before what is new. It doesn't ask for the minute and doesn't start one.
+  function decide() {
+    const now = performance.now();
+    if (told.when === 'later' || now < quietUntil) return;
+    const isOpening = afterAnswer || [...actions.values()].some(({text}) => !text);
+    if (isOpening && !popped) {
+      // The failed answer waits until he is there, or he would think he had answered.
+      held = [];
+      return;
+    }
+    // Without its reason he has seen it already, on a card he opened himself.
+    const back = asking(failed).filter(id => reasons.has(id) && !told.seen.includes(id)), ids = [...back,...asking(held)];
+    held = [];
+    failed = [];
+    if (!ids.length) return;
+    if (popped && (!back.length || isInUse())) {
+      popped.next.push(...ids);
+      return draw(true);
+    }
+    if (!popped && isHeld() || !back.length && now < lastCard+60000) return;
+    if (bring(ids) && !back.length) lastCard = now;
+  }
+
+  // Opens the card of one session by itself, with `next` as its others. He is in some other app then. Tells whether it did.
+  // Not over what he has opened himself, and above a note he points at there would be no space for it.
+  function pop(id,next) {
+    const session = sessionOf(id), thread = state.threads.find(t => t.sessions.includes(session));
+    if (told.when === 'never' || tucked || state.problem || !session || !asks(session) || !popped && (fan || finder || shape.isPulled || isOnNote())) return false;
+    stopEditing();
+    // Its icon can be missing, since none comes while a card is open. The others make space for it.
+    if (!icons.has(thread.project)) {
+      lineUp(new Set(state.threads.filter(shown).map(t => t.project)));
+      moveRing();
+      ignoreClicks();
+    }
+    // With Reduce Motion the line stands still, but the time runs all the same.
+    const clock = make('i','clock').animate([{scale:'1 1'},{scale:shape.still() ? '1 1' : '0 1'}],{duration:8000,fill:'forwards'});
+    clock.onfinish = fold;
+    const mine = {id,next:[...next],words:wordsOf(session),card:++cards,since:performance.now(),clock,isPointedAt:false,shortcuts:null,hasGoneOn:!!popped};
+    unfold(thread.project,[thread.key],mine);
+    // A little late, because a timer may be early by a hair.
+    setTimeout(() => { if (popped === mine) fit(); },1010);
+    return true;
+  }
+
+  // Opens the card of the first of these. The rest count on it, and so does the question that is on the card now.
+  function bring(ids) { return pop(ids[0],popped ? [popped.id,...popped.next,...ids] : ids); }
+
+  function fold() {
+    const icon = icons.get(project.name);
+    if (icon && !shape.still()) shape.fly(flown = fan.querySelector('.photo'),icon);
+    closeCard();
+    // As after a click, nothing unfolds under his pointer before he moves on.
+    openedAt = at;
+    draw();
+  }
+
+  // It may come up under a click that is meant for his app.
+  const isFirstSecond = () => !!popped && performance.now() < popped.since+1000;
+
+  // He points at the card or the row, or has something to do on the card.
+  const isInUse = () => popped.isPointedAt || !!(editing || menu || confirming);
+
+  // The 8 seconds stand still while he uses it.
+  function runClock() {
+    const {clock} = popped;
+    if (isInUse()) clock.pause();
+    else if (clock.playState === 'paused') clock.play();
+  }
+
+  // The buttons that say so have a shortcut. While he writes or removes something there are none.
+  const shortcuts = () => [...fan.querySelectorAll('.ans kbd')].map(key => key.parentNode);
+
+  function take(count) {
+    if (popped.shortcuts === count) return;
+    popped.shortcuts = count;
+    post('keys',{count,card:popped.card});
+  }
+
+  // He may have pressed it for the card before this one. Other than a click it can't hit what has slid into another's place,
+  // so it waits only for answers that are new.
+  function press(n,card) {
+    if (!popped || popped.card !== card || isFirstSecond()) return;
+    const button = shortcuts()[n-1];
+    if (button && performance.now() >= (button.parentNode.newUntil ?? 0)) button.onclick();
   }
 
   // With a direction the next project comes at once, and the surface stays.
@@ -232,6 +371,14 @@ window.tracker = (() => {
     if (menu) { menu = null; post('menu',{name:null}); }
     removed.clear();
     if (!fan) return;
+    // What went wrong has been read then. When another card takes its place it may not have been.
+    if (direction === undefined) for (const node of fan.children) reasons.delete(node.removal?.session?.id);
+    if (popped) {
+      popped.clock.onfinish = null;
+      popped.clock.pause();
+      take(0);
+      popped = null;
+    }
     editing = null;
     shape.leave(fan,direction ?? 0);
     if (direction === undefined) {
@@ -293,11 +440,17 @@ window.tracker = (() => {
     if (!text || state.problem || answerFor(session)) return;
     if (pending) send();
     stopEditing();
-    const reply = {id:session.id,ask:session.reply,target:session.answerTo,text};
-    reply.note = note('Sending: '+text,{lasts:5000,onUndo() { cancel(); draw(); }});
+    const reply = {id:session.id,ask:session.reply,target:session.answerTo,text,wasPopped:!!popped}, next = popped ? others() : [];
+    reply.note = note('Sending: '+text,{lasts:5000,onUndo() {
+      cancel();
+      if (!reply.wasPopped || !bring([reply.id])) draw();
+    }});
     replies.set(reply.id,reply);
+    reasons.get(reply.id)?.remove();
+    reasons.delete(reply.id);
     pending = {reply,timer:setTimeout(() => { send(); draw(true); },5000)};
-    draw();
+    if (!popped) draw();
+    else if (!pop(next[0],next)) fold();
   }
 
   function answerEnded(done,message) {
@@ -307,7 +460,14 @@ window.tracker = (() => {
     };
     if (message) {
       forget();
-      failure(done.id,message);
+      const mine = failure(done.id,message), session = sessionOf(done.id);
+      // He is in another app by now and would think he had answered.
+      if (done.wasPopped && told.when !== 'never' && !tucked && !state.problem && session) {
+        mine.words = wordsOf(session);
+        reasons.set(done.id,mine);
+        failed = [...failed,done.id];
+        decide();
+      }
     } else {
       if (drafts.get(done.id)?.trim() === done.text) drafts.delete(done.id);
       done.sent = true;
@@ -323,30 +483,37 @@ window.tracker = (() => {
   }
 
   function answers(slot,session) {
-    const {id,ask,reply} = session;
+    const {id,ask,reply,atMenu,answerTo} = session;
+    // At a menu he can't answer here, in Orca neither.
     const app = canAnswer(session) ? undefined : session.app ?? 'Orca';
-    const key = JSON.stringify([id,app,session.answerTo,reply,ask?.question,ask?.answers,editing?.id===id]);
+    const asked = JSON.stringify([id,app,answerTo,reply,ask?.question,ask?.answers]), key = asked+(editing?.id === id);
     if (slot.key === key) return;
     target(slot,key);
+    if (slot.asked && slot.asked !== asked) slot.newUntil = performance.now()+500;
+    slot.asked = asked;
     slot.replaceChildren();
-    if (!ask) return;
+    if (!ask && !atMenu) return;
+    const withShortcut = (button,n = 1) => {
+      if (popped && n <= 3) button.prepend(make('kbd','','⌥'+n));
+      return button;
+    };
     if (app !== undefined) {
-      if (app) slot.append(choice('Open in '+app,() => openSession(id),'go'));
+      if (app) slot.append(withShortcut(choice('Open in '+app,() => openSession(id),'go')));
       return;
     }
     if (ask.answers.length) {
-      ask.answers.forEach((text,i) => slot.append(choice(text,() => answer(session,text),i ? '' : 'go')));
+      ask.answers.forEach((text,i) => slot.append(withShortcut(choice(text,() => answer(session,text),i ? '' : 'go'),i+1)));
       return;
     }
     const start = () => {
-      editing = {id,reply,target:session.answerTo};
+      editing = {id,reply,target:answerTo};
       keepOpen();
       setTyping(true);
       draw();
     };
     const draft = drafts.get(id)?.trim();
     if (editing?.id !== id) {
-      slot.append(choice(draft || 'Say anything',start,'field'),choice('Send',draft ? () => answer(session,draft) : start,'go'));
+      slot.append(withShortcut(choice(draft || 'Say anything',start,'field')),choice('Send',draft ? () => answer(session,draft) : start,'go'));
       return;
     }
     const input = make('input','');
@@ -364,7 +531,7 @@ window.tracker = (() => {
     if (!editing) return;
     editing = null;
     setTyping(false);
-    if (at) pointer(at.x,at.y);
+    if (at && !popped) pointer(at.x,at.y);
   }
 
   function stopTyping() {
@@ -514,7 +681,7 @@ window.tracker = (() => {
 
   function restore(item) {
     removed.delete(item.key);
-    if (fan && !order.includes(item.key) && source.threads.some(t => t.key === item.key && t.project === project.name && shown(t))) {
+    if (fan && !popped && !order.includes(item.key) && source.threads.some(t => t.key === item.key && t.project === project.name && shown(t))) {
       order.push(item.key);
     }
   }
@@ -539,6 +706,7 @@ window.tracker = (() => {
     if (!node?.removal || menu || confirming || state.problem || blocked(node) || blocked(finder)) return;
     keepOpen();
     menu = node.removal;
+    if (popped) runClock();
     post('menu',{name:menu.session.title});
   }
 
@@ -580,11 +748,11 @@ window.tracker = (() => {
     page.hidden = !session.page;
     page.ariaLabel = 'Open '+title+' with its Lavish page';
     page.onclick = () => openSession(id,true);
-    const asked = confirming?.key === node.dataset.thread, answer = asked ? null : answerFor(session), error = errors.get(id);
+    const asked = confirming?.key === node.dataset.thread, answer = asked ? null : answerFor(session), error = errors.get(id) ?? reasons.get(id);
     const question = asked ? (confirming.session.atMenu ? 'Waiting at a menu. Close it' : 'Still running. Stop it')+' and remove it?'
       : answer ? '' : atMenu ? 'Waiting at a menu' : ask?.question ?? '';
     if (asked) confirmRemoval(slot);
-    else answers(slot,answer || atMenu ? {...session,ask:null} : session);
+    else answers(slot,answer || atMenu && !popped ? {...session,ask:null,atMenu:false} : session);
     target(said,answer?.note ?? null);
     said.hidden = !answer;
     if (answer) write(said.querySelector('span'),answer.sent ? answer.note.text : answer.text);
@@ -596,7 +764,7 @@ window.tracker = (() => {
   }
 
   function drawCard() {
-    const keys = order.slice(0,2), rest = order.length-keys.length;
+    const keys = order.slice(0,2), rest = popped ? others().length : order.length-keys.length;
     const previous = new Map([...fan.children].map(node => [node.dataset.thread,node]));
     keys.forEach((key,index) => {
       let node = previous.get(key);
@@ -608,6 +776,7 @@ window.tracker = (() => {
         node = make('div','item',make('div','top',make('button','hit'),make('div','photo'),body,bin),make('p','q'),
           make('div','said',svg('m5 12.5 4.5 4.5L19 7.5'),make('span','')),make('div','ans'),make('div','lost',make('span','','Removed')));
         node.dataset.thread = key;
+        if (popped) node.querySelector('.ans').after(popped.clock.effect.target);
         // It comes into photos that are already open.
         if (previous.size) guard(node);
         fan.insertBefore(node,fan.children[index] ?? null);
@@ -626,10 +795,14 @@ window.tracker = (() => {
     });
     write(named.firstChild,project.name);
     more.hidden = !rest;
-    write(more,'+'+rest);
-    more.ariaLabel = more.title = rest+' more in '+project.name;
+    write(more,popped ? rest+' more' : '+'+rest);
+    more.ariaLabel = more.title = rest+' more'+(popped ? ', show the next' : ' in '+project.name);
   }
-  more.onclick = () => { ignoreClicks(); openFind(project.name); };
+  more.onclick = () => {
+    if (popped) return pop(others()[0],[popped.id,...popped.next]);
+    ignoreClicks();
+    openFind(project.name);
+  };
 
   // What he can still undo, or has to read. Each has one Undo, which stands in the photo's place or in the note under the shape.
   const notes = new Set();
@@ -671,7 +844,8 @@ window.tracker = (() => {
   }
 
   const isInSight = mine => !!fan && [...fan.children].some(node => node.notes.includes(mine));
-  const isOnNote = () => !!at && hanging.some(({place}) => place && at.x>=place.left && at.x<place.right && at.y>=place.top && at.y<place.bottom);
+  // One that is over still hangs there until the next `draw`.
+  const isOnNote = () => !!at && hanging.some(mine => mine.place && notes.has(mine) && isIn(mine.place,at.x,at.y));
 
   // How far it is from the row's outer edge. That stays the same when the page gets another size.
   const noteAway = ({place,away}) => place ? away : Infinity;
@@ -718,7 +892,9 @@ window.tracker = (() => {
       post('room',size);
     }
     const hot = hanging.map(mine => mine.place);
-    if (!surface.hidden) hot.unshift(r);
+    // In the first second only what was there before the card: the icons with their margin, without the tools.
+    // One that has gone on from another question may lie under his pointer already, so all of it stays hot.
+    if (!surface.hidden) hot.unshift(isFirstSecond() && !popped.hasGoneOn ? shape.row(9+icons.size*49) : r);
     // It sticks out of the collapsed icon by 6 px.
     if (tucked && !surface.hidden && !badge.hidden) hot.push(new DOMRect(r.right+6-badge.offsetWidth,r.top-6,badge.offsetWidth,badge.offsetHeight));
     if (spot) hot.push(spot);
@@ -733,9 +909,30 @@ window.tracker = (() => {
       mine.remove();
       draw(true);
     },5000);
+    return mine;
+  }
+
+  // What he opens on a card that came by itself while answers are on their way. He is on his way there, so it isn't lost.
+  let afterAnswer;
+  // Swift frees the row after each action, and at once the next answer has its turn. An open would find it busy then.
+  const isSending = () => acting || [...actions.values()].some(({text}) => text);
+  function openAfterwards() {
+    if (!afterAnswer || isSending()) return;
+    const {id,page} = afterAnswer;
+    afterAnswer = null;
+    openSession(id,page);
+  }
+
+  function setActing(on) {
+    acting = on;
+    openAfterwards();
   }
 
   function openSession(id,page=false,reopen=false) {
+    if (popped && isSending()) {
+      afterAnswer = {id,page};
+      return fold();
+    }
     if (!id || acting || state.problem) return;
     if (lastOpen?.id === id && performance.now() < lastOpen.until) return;
     closeFind();
@@ -771,14 +968,13 @@ window.tracker = (() => {
       if (message && !done.page) settle();
       else setTimeout(settle,4000);
     }
+    openAfterwards();
     draw();
   }
 
   // Not by what lies under the pointer: he can be faster than the surface.
-  function isOnRow(x,y) {
-    const r = shape.row();
-    return !surface.hidden && x>=r.left && x<r.right && y>=r.top && y<r.bottom;
-  }
+  const isIn = (r,x,y) => x>=r.left && x<r.right && y>=r.top && y<r.bottom;
+  const isOnRow = (x,y) => !surface.hidden && isIn(shape.row(),x,y);
 
   function pointer(x,y) {
     if (shape.isPulled) return;
@@ -816,13 +1012,14 @@ window.tracker = (() => {
     let icon = under?.closest('.p');
     if (openedAt || icon?.dataset.pj === project?.name) icon = null;
     // Crossing the other icons on the way to a photo isn't a choice, and neither is rushing past.
-    if (icon !== aimed?.icon || distance(at,aimed) > (fan ? 6 : 60)) {
+    if (icon !== aimed?.icon || distance(at,aimed) > (fan && !popped ? 6 : 60)) {
       clearTimeout(dwell);
       aimed = {...at,icon};
       if (icon) dwell = setTimeout(() => openCard(icon.dataset.pj),100);
     }
-    if (icon && fan && !headsForCard()) openCard(icon.dataset.pj);
-    if (!fan) return;
+    // One that came by itself stays until he rests on another icon.
+    if (!fan || popped) return;
+    if (icon && !headsForCard()) openCard(icon.dataset.pj);
     const r = shape.goal();
     if (x>=r.left-8 && x<=r.right+8 && y>=r.top-8 && y<=r.bottom+8 || isOnNote()) {
       keepOpen();
@@ -832,6 +1029,34 @@ window.tracker = (() => {
   const asks = s => s.state === 'needsYou' && !answerFor(s);
   // Swift can send the same project with its keys in a different order.
   const projectFields = ['name','colour','ink','tile','letter','icon'];
+
+  const openProjects = open => state.projects.filter(p => open.has(p.name)).sort((a,b) => a.name.localeCompare(b.name));
+
+  // An icon for every open project, from A to Z.
+  function lineUp(open) {
+    for (const [name, button] of icons) {
+      if (open.has(name)) continue;
+      button.remove();
+      icons.delete(name);
+    }
+    let before = ring;
+    for (const p of openProjects(open).toReversed()) {
+      let button = icons.get(p.name);
+      if (!button) {
+        button = make('button', 'p');
+        button.dataset.pj = p.name;
+        icons.set(p.name, button);
+      }
+      const look = JSON.stringify(p,projectFields);
+      if (button.dataset.look !== look) {
+        button.querySelector('.tile')?.remove();
+        button.prepend(shape.tile(p));
+        button.dataset.look = look;
+      }
+      if (button.nextSibling !== before) before.before(button);
+      before = button;
+    }
+  }
 
   // `news` is a state from Swift, in contrast to something he does.
   function draw(news) {
@@ -853,35 +1078,12 @@ window.tracker = (() => {
     const needsAnswer = new Set(waiting.map(t => t.project));
     // Also while a photo flies, or its icon could move away from under it.
     const held = (isHeld() || !!flown?.isConnected) && !state.problem;
-    const row = state.projects.filter(p => open.has(p.name)).sort((a,b) => a.name.localeCompare(b.name));
+    const row = openProjects(open);
     surface.hidden = !state.problem && !state.threads.length && !held;
     surface.classList.toggle('grey', !!state.problem);
     problem.hidden = !state.problem;
     write(problem,state.problem || '');
-    if (!held) {
-      for (const [name, button] of icons) {
-        if (open.has(name)) continue;
-        button.remove();
-        icons.delete(name);
-      }
-      let before = ring;
-      for (const p of row.toReversed()) {
-        let button = icons.get(p.name);
-        if (!button) {
-          button = make('button', 'p');
-          button.dataset.pj = p.name;
-          icons.set(p.name, button);
-        }
-        const look = JSON.stringify(p,projectFields);
-        if (button.dataset.look !== look) {
-          button.querySelector('.tile')?.remove();
-          button.prepend(shape.tile(p));
-          button.dataset.look = look;
-        }
-        if (button.nextSibling !== before) before.before(button);
-        before = button;
-      }
-    }
+    if (!held) lineUp(open);
     fromCorner().forEach((button,place) => {
       // How far it is to the middle of the collapsed icon, and how long it waits before it goes there.
       button.style.setProperty('--in', (shape.left ? -1 : 1)*(place*49+1)+'px');
@@ -918,6 +1120,10 @@ window.tracker = (() => {
     drawFew(row,waiting);
     find.ariaExpanded = String(!!finder);
     if (fan) drawCard();
+    if (popped) {
+      runClock();
+      take(shortcuts().length);
+    }
     if (finder) refreshRows(open);
     size(news);
   }
@@ -975,7 +1181,9 @@ window.tracker = (() => {
     for (const mine of hanging) if (!notes.has(mine) || !hangs(mine)) { mine.node.remove(); mine.place = null; }
     hanging = [...notes].filter(hangs);
     // No note moves while he points at one, and then the shape ends above them. Tucked away, only Swift would know that he does.
-    const stay = isOnNote() || tucked && !surface.matches('.turning');
+    // But a card that goes on needs its own height: its shortcuts would press what he can't see.
+    const isNewCard = popped && fan.tallest === undefined;
+    const stay = isOnNote() && !isNewCard || tucked && !surface.matches('.turning');
     const space = hanging.length && shapeGap-noteGap+hanging.length*(noteHeight+noteGap), free = shape.free();
     const two = !!fan && fan.children.length > 1, unfolded = fan ?? finder;
     let limit = Math.max(0,stay ? Math.min(...hanging.map(noteAway))-shapeGap-rowHeight : free.height-space);
@@ -1045,8 +1253,8 @@ window.tracker = (() => {
       if (typing && !editing && !finder) setTyping(false);
       draw(true);
     }
-    // He was faster than the surface: now what he points at is there.
-    if (at) pointer(at.x,at.y);
+    // He was faster than the surface: now what he points at is there. But a card that came by itself waits until he moves.
+    if (at && !popped) pointer(at.x,at.y);
   }
 
   // The icon it is flying to goes away.
@@ -1060,6 +1268,10 @@ window.tracker = (() => {
     closeCard();
     dropPhoto();
     tucked = on;
+    if (on) {
+      held = [];
+      failed = [];
+    }
     overRow = false;
     // Swift is silent about the pointer while the row is tucked, so its last place is old.
     at = null;
@@ -1078,6 +1290,8 @@ window.tracker = (() => {
   function ignoreClicks() { blockedUntil = performance.now()+500; }
 
   function blocked(node) {
+    // The tools come out with the card.
+    if (isFirstSecond() && node?.closest('.fan,.more,.tool')) return true;
     // While the last project fades out, the next one can light under his pointer but a press might be meant for either.
     if (node?.closest('.fan') && [...surface.querySelectorAll('.fan[inert]')].some(old => +getComputedStyle(old).opacity)) return true;
     return node?.closest('[inert]') || performance.now() < Math.max(blockedUntil,node?.blockedUntil ?? 0);
@@ -1091,7 +1305,7 @@ window.tracker = (() => {
       spotTimer = setTimeout(() => { spot = null; fit(); },500);
     }
     if (e.ctrlKey) context(e);
-    if (e.ctrlKey || blocked(e.target.closest('.item,.note,.p,.more,.rw')) || blocked(e.target.closest('.ans,.said')) || blocked(e.target.closest('.finder'))) e.stopPropagation();
+    if (e.ctrlKey || blocked(e.target.closest('.item,.note,.p,.more,.rw,.tool')) || blocked(e.target.closest('.ans,.said')) || blocked(e.target.closest('.finder'))) e.stopPropagation();
   }, true);
   $('.tuck').onclick = few.onclick = () => {
     ignoreClicks();
@@ -1118,6 +1332,16 @@ window.tracker = (() => {
       return s?.id === editing.id && canAnswer(s) && s.answerTo === editing.target && s.reply === editing.reply && s.ask && !s.ask.answers.length;
     })) stopEditing();
     if (state.problem) { entered = null; closeFind(); closeCard(); overRow = false; }
+    // The reason goes with its question.
+    for (const [id,{words}] of reasons) {
+      const s = sessionOf(id);
+      if (s?.state !== 'needsYou' || wordsOf(s) !== words) reasons.delete(id);
+    }
+    if (popped) {
+      // Regrouped, its thread would show another session on this card.
+      const s = state.threads.find(t => t.key === order[0])?.sessions.find(s => s.id === popped.id && s.open);
+      if (!s || !asks(s) || wordsOf(s) !== popped.words) fold();
+    }
     if (state.here === going?.project) going = null;
     draw(news);
     const needy = new Set(state.threads.filter(t => t.sessions.some(s => s.open && s.state === 'needsYou' && quiet.has(s.id))).map(t => t.project));
@@ -1128,9 +1352,13 @@ window.tracker = (() => {
   // Swift is silent about the pointer while the button is down. When it speaks again, a pull is over.
   function moved(x,y) {
     shape.drop();
+    if (popped) {
+      popped.isPointedAt = isIn(shape.goal(),x,y);
+      runClock();
+    }
     pointer(x,y);
   }
   return {update, pointer: moved, leave: () => moved(-99,-99), drag: shape.drag, drop: shape.drop,
-    place(from) { if (shape.start(from)) draw(true); }, tuck, hold(on) { acting = on; },
-    stopTyping: lostKeyboard, actionEnded, deleteEnded, menuEnded};
+    place(from) { if (shape.start(from)) draw(true); }, tuck, hold: setActing,
+    stopTyping: lostKeyboard, actionEnded, deleteEnded, menuEnded, announce, press};
 })();

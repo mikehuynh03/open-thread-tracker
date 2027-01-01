@@ -59,10 +59,10 @@ window.shape = (() => {
   // Where the surface ends up. Its own rect lies while it moves. A pull counts only when he lets go.
   function goal() { return new DOMRect(left ? x-outset : innerWidth-x-width+outset,up ? innerHeight-y-height : y,width,height); }
 
-  // Of that, the part with the icons.
-  function row() {
-    const r = goal(), high = Math.min(height,rowHeight);
-    return new DOMRect(r.x,up ? r.bottom-high : r.y,width,high);
+  // Of that, the part with the icons. With `span` only so much of it, from where the icons begin.
+  function row(span) {
+    const r = goal(), high = Math.min(height,rowHeight), inset = span ? outset : 0, w = span ?? width;
+    return new DOMRect(left ? r.x+inset : r.right-w-inset,up ? r.bottom-high : r.y,w,high);
   }
 
   // What is left of the page for what unfolds.
@@ -172,8 +172,8 @@ window.shape = (() => {
 
   let paints = [];
   // The colour runs out of the icon whose middle is at `x`, over the colour before it. The surface already has its new size,
-  // but it is still on its way there, so this counts from the side that stays.
-  function pour(colour, x) {
+  // but it is still on its way there, so this counts from the side that stays. `isSlow` is for a card that opens by itself.
+  function pour(colour, x, isSlow) {
     const paint = document.createElement('div'), under = paints;
     paint.className = 'paint';
     paint.style.setProperty('--c',colour);
@@ -183,7 +183,7 @@ window.shape = (() => {
     const across = (left ? x-r.x : r.right-x)-outset;
     const origin = 'calc('+end(!left,across)+(left ? ' + ' : ' - ')+'var(--outset))';
     const place = 'px at '+origin+' '+end(up,rowHeight/2)+')';
-    play(paint,[{clipPath:'circle(14'+place},{clipPath:'circle('+Math.hypot(width,height)+place}],240,'cubic-bezier(.25,.6,.4,1)').onfinish = () => {
+    play(paint,[{clipPath:'circle(14'+place},{clipPath:'circle('+Math.hypot(width,height)+place}],isSlow ? 520 : 240,isSlow ? 'cubic-bezier(.3,.1,.2,1)' : 'cubic-bezier(.25,.6,.4,1)').onfinish = () => {
       for (const old of under) old.remove();
       paints = paints.filter(p => !under.includes(p));
     };
@@ -192,6 +192,17 @@ window.shape = (() => {
   function dry() {
     for (const paint of paints) vanish(paint,[{opacity:0}],190,'ease-in');
     paints = [];
+  }
+
+  // A card that opens by itself: the photo grows out of its icon, and then `words` follow one after the other.
+  function grow(fan, photo, icon, words) {
+    const to = photo.getBoundingClientRect(), from = icon.getBoundingClientRect(), easing = 'cubic-bezier(.2,1.12,.3,1)';
+    const x = from.x+from.width/2-to.x-to.width/2, y = from.y+from.height/2-to.y-to.height/2;
+    // The icon is outside of what scrolls, and the photo would be cut off there.
+    fan.style.overflow = 'visible';
+    photo.animate([{transform:'translate('+x+'px,'+y+'px) scale('+icon.offsetWidth/to.width+','+icon.offsetHeight/to.height+')',opacity:.2},{opacity:1,offset:.35},{transform:'none',opacity:1}],
+      {duration:520,easing}).onfinish = () => { fan.style.overflow = ''; };
+    words.forEach((node,i) => node.animate([{transform:'translateY('+(up ? -16 : 16)+'px)',opacity:0,offset:0}],{duration:380,delay:150+50*i,easing,fill:'backwards'}));
   }
 
   // Around the icons nothing comes from the side, or it would look as if it still had to find the middle.
@@ -216,7 +227,7 @@ window.shape = (() => {
   function fly(photo, icon) {
     const from = photo.getBoundingClientRect(), to = icon.getBoundingClientRect(), stay = photo.cloneNode(), look = getComputedStyle(photo);
     const seen = photo.closest('.fan').getBoundingClientRect(), cut = [seen.top-from.top,from.bottom-seen.bottom].map(n => Math.max(0,n)+'px');
-    for (const name of ['--c','--k']) photo.style.setProperty(name,look.getPropertyValue(name));
+    for (const name of ['--c','--k','--title']) photo.style.setProperty(name,look.getPropertyValue(name));
     for (const side of ['left','top','width','height']) photo.style[side] = from[side]+'px';
     stay.style.visibility = 'hidden';
     photo.replaceWith(stay);
@@ -266,5 +277,5 @@ window.shape = (() => {
 
   hang();
   return {rowHeight, get outset() { return outset; }, get left() { return left; }, get up() { return up; }, get isPulled() { return !!pulled; },
-    still, resize, start, hang, goal, row, free, beside, room, onPull, drag, drop, whenDone, draw, tile, pour, dry, enter, leave, fly, land, nod};
+    still, resize, start, hang, goal, row, free, beside, room, onPull, drag, drop, whenDone, draw, tile, pour, dry, enter, grow, leave, fly, land, nod};
 })();
