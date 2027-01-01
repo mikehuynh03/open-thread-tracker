@@ -88,9 +88,11 @@ private func askedAt(_ session: Session) -> Date {
 /// By Apple's game categories. A game can lie inside its launcher: League's match has the category, and its lobby only lies inside.
 public func isGame(_ app: URL, category: (URL) -> String?) -> Bool {
     var folder = app
-    while folder.path != "/" {
+    while true {
         if folder.pathExtension == "app", let found = category(folder), found.hasPrefix("public.app-category."), found.hasSuffix("games") { return true }
-        folder.deleteLastPathComponent()
+        let parent = folder.deletingLastPathComponent()
+        // Not every path gets to "/".
+        guard parent.path.count < folder.path.count else { return false }
+        folder = parent
     }
-    return false
 }

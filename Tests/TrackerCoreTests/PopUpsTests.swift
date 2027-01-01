@@ -165,3 +165,8 @@ private func menu() -> [SessionThread] { threads([facts(forYou: nil)], [live("a"
     #expect(!game("/Applications/Notes.app"))
     #expect(!game("/Applications/Spade.app"))
 }
+
+// None of these ever gets to "/".
+@Test(arguments: ["file:tool", "file:", "file:../tool"]) func aPathWithoutAnAppEnds(_ path: String) throws {
+    #expect(!isGame(try #require(URL(string: path))) { _ in "public.app-category.games" })
+}

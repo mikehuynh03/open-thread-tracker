@@ -107,6 +107,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { await refresh() }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        // Nothing on this queue waits for the main thread.
+        settings.sync {}
+    }
+
     private func refresh() async {
         if Self.fixture == nil, let saved = await Task.detached(operation: { [memory] in try? memory.change() }).value {
             isTucked = saved.tucked

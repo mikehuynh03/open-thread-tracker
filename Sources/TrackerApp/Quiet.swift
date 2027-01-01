@@ -31,17 +31,18 @@ enum Quiet {
             AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
         }
         let system = AudioObjectID(kAudioObjectSystemObject)
-        var all = address(kAudioHardwarePropertyDevices), size: UInt32 = 0
+        // Not by device: one that has a microphone and speakers also runs while it only plays.
+        var all = address(kAudioHardwarePropertyProcessObjectList), size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(system, &all, 0, nil, &size) == noErr else { return false }
-        var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.stride)
-        guard AudioObjectGetPropertyData(system, &all, 0, nil, &size, &devices) == noErr else { return false }
-        return devices.contains { device in
-            // Speakers run too, while he listens to music.
-            var inputs = address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput), inputSize: UInt32 = 0
-            guard AudioObjectGetPropertyDataSize(device, &inputs, 0, nil, &inputSize) == noErr, inputSize > 0 else { return false }
-            var running = address(kAudioDevicePropertyDeviceIsRunningSomewhere), isRunning: UInt32 = 0
+        var processes = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.stride)
+        guard AudioObjectGetPropertyData(system, &all, 0, nil, &size, &processes) == noErr else { return false }
+        return processes.prefix(Int(size) / MemoryLayout<AudioObjectID>.stride).contains { process in
+            var running = address(kAudioProcessPropertyIsRunningInput), isRunning: UInt32 = 0
             var length = UInt32(MemoryLayout<UInt32>.size)
-            return AudioObjectGetPropertyData(device, &running, 0, nil, &length, &isRunning) == noErr && isRunning != 0
+            guard AudioObjectGetPropertyData(process, &running, 0, nil, &length, &isRunning) == noErr, isRunning != 0 else { return false }
+            // Siri's `corespeechd` says that it takes sound in while anything plays, but it names no device for that.
+            var inputs = address(kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput), inputSize: UInt32 = 0
+            return AudioObjectGetPropertyDataSize(process, &inputs, 0, nil, &inputSize) == noErr && inputSize > 0
         }
     }
 
