@@ -1,18 +1,24 @@
 #!/bin/bash
 # Checks the page in headless browsers with invented states. Prints what fails, and exits with 1 if anything did.
 # Each width and motion has a browser of its own for each part of row.js, and they all run at the same time.
+# With names of parts, like `run.sh row popup`, only those run.
 cd "$(dirname "$0")/../.."
+parts=($(awk '/^  \/\/ ---- part/ { print $4 }' Tests/PageChecks/row.js))
+for name in "$@"; do
+  [[ $name != *[[:space:]]* && " ${parts[*]} " == *" $name "* ]] || { echo "No part '$name'. There are: ${parts[*]}" >&2; exit 2; }
+done
 out=$(mktemp -d)
 printf '%s' '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="12"/></svg>' > "$out/icon.svg"
 setups=()
-for part in $(seq "$(grep -c '^  // ---- part' Tests/PageChecks/row.js)"); do
+for part in "${parts[@]}"; do
+  [[ $# == 0 || " $* " == *" $part "* ]] || continue
   setups+=("1280 no-preference $part" "1280 reduced-motion $part" "1920 no-preference $part" "1920 reduced-motion $part")
 done
 jobs=()
 ab() { npx -y agent-browser@0.42.0 --session "$session" "$@"; }
 session_of() { echo "thread-icons-$$-${1// /-}"; }
 # What all parts share, then the one part, then the end.
-part_of_checks() { awk -v part="$1" '/^  \/\/ ---- part/ { at++; next } /^  \/\/ ---- end/ { at = part } !at || at == part' Tests/PageChecks/row.js; }
+part_of_checks() { awk -v part="$1" '/^  \/\/ ---- part/ { at = $4; next } /^  \/\/ ---- end/ { at = part } !at || at == part' Tests/PageChecks/row.js; }
 cleanup() {
   # With their children, or one could open its browser again after it was closed here.
   for job in "${jobs[@]}"; do kill -- "-$job" 2>/dev/null; done
