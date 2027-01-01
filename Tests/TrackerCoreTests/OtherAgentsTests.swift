@@ -21,6 +21,7 @@ private final class Desk: Orca {
         var reads: [String] = []
         var orcaWorks = true, processesWork = true
         var terminals: [AgentProcess] = []
+        var hidden: [String: Set<String?>] = [:]
         var daemons: [Int32] = [], others: [Int32] = []
         var locks: [Int32: Set<String>] = [:]
         var unreadable: Set<Int32> = []
@@ -67,7 +68,7 @@ private struct Shed {
     let codex = FileManager.default.temporaryDirectory.appending(path: "tracker shed \(UUID().uuidString)")
     let agents: OtherAgents
 
-    init(limit: Double = 20) throws {
+    init(limit: Double = 20, readers: [String: OtherAgents.TerminalReader] = [:]) throws {
         t3 = try T3Desk()
         try t3.addTables()
         try FileManager.default.createDirectory(at: codex.appending(path: "sessions"), withIntermediateDirectories: true)
@@ -76,14 +77,14 @@ private struct Shed {
             desk.state.withLock { $0.onProcesses }()
             return try desk.state.withLock { state in
                 guard state.processesWork else { throw LiveSessionsError.unreadable }
-                return (state.terminals, state.daemons, state.others)
+                return (state.terminals, state.daemons, state.others, state.hidden)
             }
         }, locks: { [desk] pid in
             try desk.state.withLock { state in
                 guard !state.unreadable.contains(pid) else { throw LiveSessionsError.unreadable }
                 return state.locks[pid]
             }
-        })
+        }, readers: readers)
     }
 
     func set(_ change: (inout Desk.State) -> Void) { desk.state.withLock { change(&$0) } }
@@ -285,4 +286,70 @@ private extension AgentsFound {
     #expect(found.facts.map(\.sessionID) == found.ids)
 }
 
+@Test func cliSourcesDoNotShareAnIdentityOrAnError() throws {
+    let fail = Mutex(true)
+    @Sendable func match(_ process: AgentProcess, status: ClaudeStatus) -> OtherAgents.TerminalRow {
+        let id = process.agent.id + ":garden"
+        var facts = Facts(sessionID: id, cwd: "/garden", firstPrompt: "Basil", startedAt: noon, lastMessageAt: noon)
+        facts.agent = process.agent
+        return (facts, process.pid, status)
+    }
+    let shed = try Shed(readers: [
+        "gemini": { terminals, _ in terminals.map { match($0, status: .busy) } },
+        "sample": { terminals, _ in
+            if fail.withLock({ $0 }) { throw LiveSessionsError.unreadable }
+            return terminals.map { match($0, status: .idle) }
+        },
+    ])
+    defer {
+        try? FileManager.default.removeItem(at: shed.codex)
+        try? FileManager.default.removeItem(at: shed.t3.home)
+    }
+    shed.run(11, "gemini", pane: 3)
+    shed.run(12, "sample")
+    let first = shed.look()
+    #expect(first.historyIncomplete && first.live.count == 2)
+    #expect(first.live("gemini:garden")?.status == .busy)
+    fail.withLock { $0 = false }
+    let next = shed.look()
+    #expect(!next.historyIncomplete && next.ids == ["gemini:garden", "sample:garden"])
+    #expect(next.live("sample:garden")?.otherApp?.parents == [12])
+    #expect(next.live.allSatisfy { $0.opensOnly })
+    #expect(shed.look(taken: ["leaf-3"]).ids == ["sample:garden"])
+    shed.run(13, "gemini")
+    let ambiguous = shed.look()
+    #expect(ambiguous.facts.allSatisfy { $0.sessionID != "gemini:garden" })
+    #expect(ambiguous.live.count == 3)
+}
+
+@Test func terminalWrappersAreNotExtraCards() throws {
+    let gemini = try #require(findAgent(path: "/opt/bin/node", arguments: ["node", "/opt/lib/@google/gemini-cli/bundle/gemini.js", "-i", "basil"], among: builtInAgents))
+    #expect(gemini.agent.id == "gemini" && gemini.agent.isInteractive(gemini.rest))
+    #expect(!gemini.agent.isInteractive(["-p", "basil"]))
+    func process(_ parents: [Int32]) -> ClaudeProcess {
+        ClaudeProcess(environment: [:], tty: "ttys1", isForeground: true, startedAt: noon, parents: parents)
+    }
+    let owners = terminalOwners([1: (agent("gemini"), process([1])), 2: (agent("gemini"), process([2,1])), 3: (agent("sample"), process([3,2,1]))])
+    #expect(owners == [2])
+}
+#endif
+
+#if os(macOS)
+@Test func aHiddenGeminiKeepsItsProjectOutOfResume() throws {
+    let shed = try Shed(readers: ["gemini": { _, _ in
+        var facts = Facts(sessionID: "gemini:" + a, cwd: "/garden", firstPrompt: "Basil", startedAt: noon, lastMessageAt: noon)
+        facts.agent = agent("gemini")
+        return [(facts, nil, nil)]
+    }])
+    defer {
+        try? FileManager.default.removeItem(at: shed.codex)
+        try? FileManager.default.removeItem(at: shed.t3.home)
+    }
+    shed.set { $0.hidden["gemini"] = ["/garden"] }
+    #expect(shed.look().facts.isEmpty)
+    shed.set { $0.hidden["gemini"] = [nil] }
+    #expect(shed.look().facts.isEmpty)
+    shed.set { $0.hidden["gemini"] = ["/elsewhere"] }
+    #expect(shed.look().facts.count == 1)
+}
 #endif

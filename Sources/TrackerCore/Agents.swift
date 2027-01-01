@@ -17,6 +17,7 @@ public struct KnownAgent: Codable, Equatable, Sendable {
 
 /// The first one that fits counts.
 public let builtInAgents = [
+    KnownAgent(id: "gemini", name: "Gemini CLI", programs: ["gemini", "/@google/gemini-cli/bundle/gemini.js", "/@google/gemini-cli/dist/index.js"], headless: []),
     KnownAgent(id: "codex", name: "Codex", programs: ["codex"], headless: ["exec", "e", "review", "app-server", "mcp-server", "proto"]),
 ]
 
@@ -32,6 +33,8 @@ public struct AgentsFound: Equatable, Sendable {
     /// Every id that may come back, or nil when some may be missing.
     public var known: Set<String>? = []
     var timedOut = false
+    /// A missing history must not discard the user's saved state for that CLI.
+    var historyIncomplete = false
 }
 
 /// One session, read afresh right before something is typed into it or its pane is closed.

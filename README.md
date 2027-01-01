@@ -1,6 +1,6 @@
 # Open Thread Tracker
 
-A small app for macOS, Linux and Windows that shows local Claude Code and Codex sessions in a floating row. Point at a project icon to see its open threads. Each card shows the agent and the app it runs in, with a picture from the conversation when there is one.
+A small app for macOS, Linux and Windows that shows local Claude Code, Codex and Gemini CLI sessions in a floating row. Point at a project icon to see its open threads. Each card shows the agent and the app it runs in, with a picture from the conversation when there is one.
 
 <img src="docs/demo.gif" width="960" alt="A short clip in four steps. The app is installed with three commands. Claude Code runs in Cursor and Warp. A red dot appears on a project in the tracker. A click on its card brings the right Cursor terminal to the front.">
 
@@ -12,19 +12,20 @@ The row appears after you send a message in a terminal or in T3 Code. It skips e
 
 ## Compatibility
 
-The tracker recognizes **Claude Code** and **Codex** by their sessions. There is no model ID list. You can switch between Opus, Sonnet and Haiku in Claude Code or change models in Codex without reconfiguring the tracker. In T3 Code, the supported drivers are `claudeAgent` and `codex`.
+The tracker recognizes **Claude Code, Codex and Gemini CLI** by the local sessions they create. You can switch models without changing the tracker. The tracker needs no model API key. In T3 Code, the supported drivers are `claudeAgent` and `codex`.
 
 | Where you run the agent | macOS 15+ | Linux | Windows |
 | --- | --- | --- | --- |
 | Claude Code in a local terminal | Yes | Yes | Yes |
 | Codex CLI in a local terminal | Yes | Yes | No |
+| Gemini CLI in a local terminal | Yes | Yes | No |
 | Claude Code or Codex in local T3 Code | Yes | Yes | Yes |
 
 An IDE's integrated terminal counts as a local terminal. Sessions inside WSL and remote editor windows are outside the local tracker. See [What works where](#what-works-where) for editor support and reply options.
 
 ## Install
 
-Run the same install command whether you use Claude, Codex or both. In an interactive terminal the installer offers optional connections for the tools it finds. Press Return to skip any prompt. A noninteractive install skips all prompts. Tracking requires no reply plugin.
+All supported agents use the same tracker installation. In an interactive terminal the installer offers optional connections for the tools it finds. Press Return to skip any prompt. A noninteractive install skips all prompts. Tracking requires no reply plugin.
 
 ### macOS
 
@@ -102,6 +103,10 @@ bash scripts/connect-answers.sh --undo-t3
 | Zed | Opens the session folder on macOS. A subfolder may open in a new window | Claude plugin | No |
 | Terminal, iTerm, PyCharm and other terminal hosts | Activates the app when the tracker can identify it | Claude plugin | No |
 
+For **Gemini CLI**, click the card to return to the session. Answer in its terminal. Removing the card hides it and leaves the terminal running, including in Orca. If several sessions share a folder and the tracker cannot tell which one is active, you may see a terminal card without a conversation title.
+
+For Gemini CLI, a reply with no `For you:` line may be indistinguishable from a pause before a tool runs. The tracker leaves the status unknown in that case.
+
 For Codex replies in Orca, add `session-id` to the existing `status_line` list under `[tui]` in `~/.codex/config.toml`. The tracker checks the session ID under the prompt against the writer locks and the latest reply. If it cannot confirm the match, use the terminal. Removing a card closes a Codex pane only when the tracker can verify it is idle and the prompt is empty.
 
 The row shows T3 Code's active Claude and Codex threads for a week after the last turn. Settling or archiving a thread takes it off the row. A snoozed thread returns if the snooze ends within that week. Even if you use T3 Code in a browser, the computer needs an app that opens `t3code://` links.
@@ -115,7 +120,7 @@ Use **Find a session** to search closed threads or show the ones active in the l
 Click a closed terminal session to resume it if its folder still exists.
 
 - For a session last seen in Orca, the tracker uses a matching workspace if Orca is running.
-- For a supported editor, the extension can run `claude --resume` or `codex resume` in a new terminal in a trusted local window containing that folder.
+- For a supported editor, the extension can run `claude --resume`, `codex resume` or `gemini --resume` in a new terminal in a trusted local window containing that folder.
 - Without a matching editor window, with Orca closed, or when the tracker never saw the session open, it copies a command to paste into zsh or bash, or into PowerShell on Windows. Check the terminal first if the tracker says it couldn't confirm a start.
 
 ## Show questions on the card
@@ -130,9 +135,9 @@ Without a question line, the red dot still appears when Claude waits at a menu s
 
 ## What it reads, and what it doesn't do
 
-- It reads Claude sessions in `~/.claude`. On macOS and Linux it reads Codex rollouts, the session index, status line settings and writer lock information under `~/.codex` or `CODEX_HOME`. It leaves both session stores unchanged. It also looks for Git roots and project icons in your working folders.
+- It reads Claude sessions in `~/.claude`. On macOS and Linux it reads Codex rollouts, the session index, status line settings and writer lock information under `~/.codex` or `CODEX_HOME`. It also reads Gemini CLI history under `~/.gemini/tmp`. If Gemini uses `GEMINI_CLI_HOME`, start the tracker with the same value. It leaves the session stores unchanged. It also looks for Git roots and project icons in your working folders.
 - For T3 Code 0.1.18, it reads `environment-id` in `~/.t3/userdata`. Set `T3CODE_HOME` for the tracker to use another T3 home. It reads the thread list from a private temporary copy of `statev2.sqlite` and its write-ahead log, then removes the copy. If a read fails, the row keeps the last good list and the tracker won't start a second Claude.
-- It checks process ancestry and reads process information, on the Mac with `ps`. It keeps `TERM_PROGRAM`, `ORCA_PANE_KEY`, `WARP_FOCUS_URL` and, for Codex, `CODEX_HOME` from the environment.
+- It checks process ancestry and reads process information, on the Mac with `ps`. It keeps `TERM_PROGRAM`, `ORCA_PANE_KEY`, `WARP_FOCUS_URL`, `CODEX_HOME` and `GEMINI_CLI_HOME` from the environment.
 - It saves its settings, session notes, app paths, project and app icons, and copies of session pictures in its data folder.
 - The tracker has no analytics and uses local connections only. Claude Code and apps you open have their own network behavior.
 - The extension listens on a private Unix socket, or on Windows on a named pipe. Other processes running as your user can also request a terminal switch or a resume.

@@ -51,17 +51,22 @@ public func claudeProcess(pid: Int32) throws -> ClaudeProcess? {
 
 private func terminalProcess(_ pid: Int32, named name: String) throws -> ClaudeProcess? {
     guard let fields = try fields(of: pid), let now = try kernelInfo(pid), let command = try contents(of: "/proc/\(pid)/cmdline") else { return nil }
-    guard words(command).first?.split(separator: "/").last.map(String.init) == name else { return nil }
+    let args = words(command)
+    if name == "claude" {
+        guard args.first?.split(separator: "/").last == "claude" else { return nil }
+    } else {
+        guard findAgent(path: program(of: pid), arguments: args, among: builtInAgents)?.agent.id == name else { return nil }
+    }
     guard let variables = try contents(of: "/proc/\(pid)/environ") else { return nil }
     let pairs = words(variables).compactMap { text in
         text.firstIndex(of: "=").map { (String(text[..<$0]), String(text[text.index(after: $0)...])) }
-    }.filter { keptVariables.contains($0.0) || name == "codex" && $0.0 == "CODEX_HOME" }
+    }.filter { keptVariables.contains($0.0) || name == "codex" && $0.0 == "CODEX_HOME" || name == "gemini" && $0.0 == "GEMINI_CLI_HOME" }
     let around = parents(of: pid)
     // The number can have changed hands in between.
     guard try kernelInfo(pid)?.startedAt == now.startedAt else { return nil }
     // Claude compares raw ticks. Codex timestamps and rollouts use wall time.
     var start = now.startedAt
-    if name == "codex" {
+    if name != "claude" {
         guard let boot = bootTime, ticksPerSecond > 0 else { throw LiveSessionsError.unreadable }
         start = boot.addingTimeInterval(start.timeIntervalSince1970 / ticksPerSecond)
     }
@@ -113,17 +118,27 @@ struct AgentProcesses: Sendable {
     init(_ agents: [KnownAgent]) { self.agents = agents }
 
     func all() throws -> OtherAgents.Processes {
-        var result: OtherAgents.Processes = ([], [], [])
+        var result: OtherAgents.Processes = ([], [], [], [:])
         for pid in try FileManager.default.contentsOfDirectory(atPath: "/proc").compactMap({ Int32($0) }) {
             let executable = program(of: pid)
-            guard programName(executable) == "codex", let args = try contents(of: "/proc/\(pid)/cmdline"),
+            guard agents.contains(where: { $0.fits([executable]) }) || isInterpreter(executable) else { continue }
+            var info = stat()
+            guard stat("/proc/\(pid)", &info) == 0, info.st_uid == getuid(),
+                  let args = try contents(of: "/proc/\(pid)/cmdline"),
                   let (agent, _, rest) = findAgent(path: executable, arguments: words(args), among: agents) else { continue }
-            if rest.contains("app-server") { result.daemons.append(pid); continue }
-            guard !rest.contains(where: agent.headless.contains), let process = try terminalProcess(pid, named: "codex"),
-                  process.isForeground, process.tty != "0" else { result.others.append(pid); continue }
+            if agent.id == "codex", rest.contains("app-server") { result.daemons.append(pid); continue }
             let folder = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(pid)/cwd")
+            guard agent.isInteractive(rest), let process = try terminalProcess(pid, named: agent.id),
+                  process.isForeground, process.tty != "0" else {
+                if agent.id == "codex" { result.others.append(pid) }
+                if agent.id == "gemini" { result.hidden[agent.id, default: []].insert(folder) }
+                continue
+            }
             result.terminals.append(AgentProcess(pid: pid, agent: TrackerCore.agent(agent.id), arguments: words(args), folder: folder, process: process))
         }
+        let owners = terminalOwners(Dictionary(uniqueKeysWithValues: result.terminals.map { ($0.pid, ($0.agent, $0.process)) }))
+        result.others += result.terminals.filter { $0.agent.id == "codex" && !owners.contains($0.pid) }.map(\.pid)
+        result.terminals.removeAll { !owners.contains($0.pid) }
         return result
     }
 }

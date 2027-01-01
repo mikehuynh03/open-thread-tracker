@@ -1606,3 +1606,33 @@ func nothingThatCodexWouldRunOrLookUpIsSent(text: String) async throws {
     #expect(pane.calls == ["create w | cd '/usr/bin' && codex resume '01a2c570-35f2-7943-a144-0000000000aa' | Prune the plums", "raise"])
 }
 #endif
+
+#if !os(Windows)
+@Test(arguments: [
+    ("gemini", "01a2c570-35f2-7943-a144-0000000000aa", "gemini --resume"),
+])
+func cliResumesOnlyTheSameClosedSession(name: String, native: String, command: String) async throws {
+    let id = name + ":" + native, card = facts(id)
+    let closed = try orchard(nil, card, hasOrca: false)
+    #expect(await closed.actions.open(id) == .copied)
+    #expect(closed.others.calls.withLock { $0 } == ["resume \(id) at /usr/bin in any | cd '/usr/bin' && \(command) '\(native)'"])
+
+    let moved = try orchard(nil, card, hasOrca: false)
+    moved.agents.desk.withLock { $0.found.facts = [facts(id, cwd: "/")] }
+    #expect(await moved.actions.open(id) == .moved)
+    moved.agents.desk.withLock { $0.found.facts = [card, card] }
+    #expect(await moved.actions.open(id) == .moved)
+    moved.agents.desk.withLock { $0.found.facts = [card]; $0.found.facts[0].lastMessageAt += 1 }
+    #expect(await moved.actions.open(id) == .changed)
+    #expect(moved.others.calls.withLock { $0.isEmpty })
+    #expect(throws: ActionError.unreadable) { try checkFolder(facts(id + "; echo bad")) }
+
+    let open = try orchard(live(id, opensOnly: true), card)
+    #expect(await open.actions.open(id) == nil)
+    #expect(await open.actions.answer(id, askID: "r1", text: "Yes") == .notReady)
+    let token = open.actions.delete([id], mayClose: [])
+    try await open.undoTime.advance(8)
+    #expect(await token.end.value.isEmpty)
+    #expect(open.calls == ["show term_1", "raise"])
+}
+#endif

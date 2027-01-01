@@ -16,6 +16,9 @@ echo "Optional integrations. Press Return to skip each one."
 if command -v codex >/dev/null; then
   echo "Codex detected. Tracking needs no plugin. For replies in Orca, include session-id in Codex's status line."
 fi
+if command -v gemini >/dev/null; then
+  echo "Gemini CLI detected. Tracking needs no plugin."
+fi
 if command -v claude >/dev/null; then
   offer "Enable Claude Code replies in terminals with the local plugin?" bash scripts/connect-answers.sh claude
 fi

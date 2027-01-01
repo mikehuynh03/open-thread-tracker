@@ -10,7 +10,10 @@ private let log = Log(category: "agents")
 /// The sessions of every agent but Claude, from T3 Code, Codex's own files, Orca and the programs in the terminals.
 /// It reads on a queue of its own, because a program that hangs must not hold up Claude's cards.
 public final class OtherAgents: AgentSessions {
-    typealias Processes = (terminals: [AgentProcess], daemons: [Int32], others: [Int32])
+    typealias Processes = (terminals: [AgentProcess], daemons: [Int32], others: [Int32], hidden: [String: Set<String?>])
+
+    typealias TerminalRow = (facts: Facts, pid: Int32?, status: ClaudeStatus?)
+    typealias TerminalReader = @Sendable ([AgentProcess], Date) throws -> [TerminalRow]
 
     private struct Request {
         let orca: (any Orca)?
@@ -57,6 +60,7 @@ public final class OtherAgents: AgentSessions {
 
     private struct Running {
         var terminals: [AgentProcess] = []
+        var hidden: [String: Set<String?>] = [:]
         /// The locks of each Codex process, those of the daemons, and all there are.
         var held: [Int32: Set<String>] = [:]
         var served: Set<String> = []
@@ -70,7 +74,6 @@ public final class OtherAgents: AgentSessions {
         var files = Source<CodexFiles.Found>("Codex")
         /// The last look for a menu, by leaf id, and what the session's file was then.
         var menus: [String: (changedAt: Date, readAt: Double, isOpen: Bool)] = [:]
-        /// Orca can lose sight of an agent for a moment. Its session may come back for as long as the pane is there.
     }
 
     private let queue = DispatchQueue(label: "io.github.mikehuynh03.open-thread-tracker.agents", qos: .userInitiated)
@@ -80,6 +83,7 @@ public final class OtherAgents: AgentSessions {
     private let t3: T3Threads
     private let codex: URL
     private let files: CodexFiles
+    private let readers: [String: TerminalReader]
     private let links = CodexLinks()
     private let limit: Double
     private let uptime: @Sendable () -> Double
@@ -91,16 +95,24 @@ public final class OtherAgents: AgentSessions {
 
     public convenience init(t3: T3Threads, codex: URL, agents: [KnownAgent], limit: Double = 0.7, uptime: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime }) {
         #if os(Windows)
-        self.init(t3: t3, codex: codex, limit: limit, uptime: uptime, processes: { ([], [], []) }, locks: { _ in nil })
+        self.init(t3: t3, codex: codex, limit: limit, uptime: uptime, processes: { ([], [], [], [:]) }, locks: { _ in nil })
         #else
         let processes = AgentProcesses(agents)
-        self.init(t3: t3, codex: codex, limit: limit, uptime: uptime, processes: { try processes.all() }, locks: { try locksIfThere($0, codex) })
+        let geminiHome = ProcessInfo.processInfo.environment["GEMINI_CLI_HOME"].flatMap { isAbsolute($0) ? URL(filePath: $0) : nil }
+        let gemini = GeminiSessions(home: geminiHome ?? .homeDirectory)
+        let readers: [String: TerminalReader] = [
+            "gemini": { try gemini.read(terminals: $0, now: $1) },
+        ]
+        let enabled = Set(agents.map(\.id))
+        self.init(t3: t3, codex: codex, limit: limit, uptime: uptime, processes: { try processes.all() }, locks: { try locksIfThere($0, codex) },
+                  readers: readers.filter { enabled.contains($0.key) })
         #endif
     }
 
     /// `locks` gives nil for a process that is gone.
     init(t3: T3Threads, codex: URL, limit: Double, uptime: @escaping @Sendable () -> Double, processes: @escaping @Sendable () throws -> Processes,
-         locks: @escaping @Sendable (Int32) throws -> Set<String>?) {
+         locks: @escaping @Sendable (Int32) throws -> Set<String>?, readers: [String: TerminalReader] = [:]) {
+        self.readers = readers
         self.t3 = t3
         self.codex = codex
         files = CodexFiles(home: codex)
@@ -252,6 +264,36 @@ public final class OtherAgents: AgentSessions {
             found.facts.append(session.facts)
         }
 
+        // Only a fresh process list can distinguish a closed session from a missed terminal.
+        var historyIDs = Set<String>()
+        if hasRunning {
+            for (key, read) in readers.sorted(by: { $0.key < $1.key }) {
+                let candidates = terminals.filter { $0.agent.id == key }
+                guard let rows = try? read(candidates, request.now) else {
+                    found.historyIncomplete = true
+                    continue
+                }
+                let counts = Dictionary(rows.map { ($0.facts.sessionID, 1) }, uniquingKeysWith: +)
+                let claims = Dictionary(rows.compactMap { $0.pid.map { ($0, 1) } }, uniquingKeysWith: +)
+                for (facts, pid, status) in rows {
+                    let id = facts.sessionID
+                    guard facts.agent?.id == key, id.hasPrefix(key + ":"), counts[id] == 1 else { continue }
+                    historyIDs.insert(id)
+                    if let pid {
+                        guard claims[pid] == 1, let process = candidates.first(where: { $0.pid == pid }) else { continue }
+                        terminals.removeAll { $0.pid == pid }
+                        guard var match = live(id, status ?? .idle, isKnown: status != nil, in: facts.cwd, of: process) else { continue }
+                        match.opensOnly = true
+                        found.add(facts, match)
+                    } else {
+                        // A background CLI doesn't get a card. Its folder is still unsafe to resume in.
+                        let held = running?.hidden[key] ?? []
+                        guard !held.contains(nil), !held.contains(facts.cwd) else { continue }
+                        found.facts.append(facts)
+                    }
+                }
+            }
+        }
         for one in terminals {
             let startedAt = one.process.startedAt, id = "\(one.agent.id):p\(one.pid)-\(Int(startedAt.timeIntervalSince1970))"
             guard var live = live(id, .idle, isKnown: false, in: one.folder ?? "", of: one) else { continue }
@@ -266,7 +308,7 @@ public final class OtherAgents: AgentSessions {
         found.live.sort { $0.sessionID < $1.sessionID }
         found.known = nil
         if let known = threads.known, request.orca == nil || hasLists, hasRunning, hasFiles, let files = kept.files.last {
-            found.known = known.union(files.known.map { "codex:\($0)" })
+            found.known = known.union(historyIDs).union(files.known.map { "codex:\($0)" })
         }
         return found
         #endif
@@ -282,8 +324,8 @@ public final class OtherAgents: AgentSessions {
     }
 
     private func readRunning(after previous: Running? = nil) throws -> Running {
-        let (terminals, daemons, others) = try processes()
-        var running = Running(terminals: terminals)
+        let (terminals, daemons, others, hidden) = try processes()
+        var running = Running(terminals: terminals, hidden: hidden)
         let codex = terminals.filter { $0.agent.id == "codex" }
         for pid in codex.map(\.pid) + daemons + others {
             do {

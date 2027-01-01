@@ -94,13 +94,25 @@ public func nativePath(_ url: URL) -> String {
     #endif
 }
 
-/// Resumes a closed session, in the shell people have here: zsh and bash, or PowerShell.
-func resumeCommand(for facts: Facts) -> String {
-    resumeCommand(facts.ownID, in: facts.cwd, codex: facts.agent?.id == "codex")
+extension Facts {
+    var resumeProgram: String? {
+        switch agent?.id {
+        case nil: "claude --resume"
+        case "codex" where UUID(uuidString: ownID) != nil: "codex resume"
+        #if !os(Windows)
+        case "gemini" where GeminiSessions.isValidID(ownID): "gemini --resume"
+        #endif
+        default: nil
+        }
+    }
 }
 
-func resumeCommand(_ sessionID: String, in folder: String, codex: Bool = false) -> String {
-    let command = codex ? "codex resume" : "claude --resume"
+func resumeCommand(for facts: Facts) throws(ActionError) -> String {
+    guard let program = facts.resumeProgram else { throw .unreadable }
+    return resumeCommand(facts.ownID, in: facts.cwd, command: program)
+}
+
+func resumeCommand(_ sessionID: String, in folder: String, command: String = "claude --resume") -> String {
     #if os(Windows)
     // Windows PowerShell has no `&&`. Without the check a missing folder would start Claude in another one.
     return "cd -LiteralPath \(quoted(folder)); if ($?) { \(command) \(quoted(sessionID)) }"

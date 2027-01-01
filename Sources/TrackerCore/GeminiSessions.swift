@@ -42,11 +42,11 @@ final class GeminiSessions: Sendable {
         /// When he wrote which text, in any run.
         var times: [String: [Date]] = [:]
         var isOutdated = false
-        var failed: Refresher.Stamp?
     }
     private struct Project {
         /// Nil for one of an old Gemini, which didn't say whose folder it is.
         var folder: String?
+        var rootStamp: Refresher.Stamp?
         var chatsStamp: Refresher.Stamp?
         var files: [File] = []
         var read: [URL: Read] = [:]
@@ -221,10 +221,18 @@ final class GeminiSessions: Sendable {
             known.projects = Dictionary(uniqueKeysWithValues: inside.map { ($0, known.projects[$0] ?? Project()) })
             known.stamp = stamp
         }
-        for url in known.projects.keys where known.projects[url]?.folder == nil {
-            guard let text = try? String(contentsOf: url.appending(path: ".project_root"), encoding: .utf8) else { continue }
+        for url in known.projects.keys {
+            let marker = url.appending(path: ".project_root")
+            let stamp = Refresher.Stamp(marker)
+            if stamp == known.projects[url]?.rootStamp, stamp?.isSettled == true { continue }
+            known.projects[url]?.folder = nil
+            known.projects[url]?.rootStamp = nil
+            guard let stamp, let text = try? String(contentsOf: marker, encoding: .utf8) else { continue }
             let path = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if isAbsolute(path) { known.projects[url]?.folder = path }
+            if isAbsolute(path) {
+                known.projects[url]?.folder = realPath(path) ?? path
+                known.projects[url]?.rootStamp = stamp
+            }
         }
     }
 
@@ -263,16 +271,13 @@ final class GeminiSessions: Sendable {
                 project.read[file.url] = nil
                 continue
             }
-            if project.failed[file.url] == stamp, now.timeIntervalSince(stamp.changedAt) > 10 {
-                // It isn't being written, so Gemini can't read it either.
-                continue
-            }
             if project.read[file.url]?.stamp != stamp || project.read[file.url]?.isOutdated == true {
                 if let new = autoreleasepool(invoking: { read(file, stamp, after: project.read[file.url]) }) {
                     project.read[file.url] = new
                     project.failed[file.url] = nil
                 } else {
-                    // Gemini may be in the middle of writing it.
+                    // Retry even an unchanged file: it may have become readable again.
+                    if project.failed[file.url] == stamp, now.timeIntervalSince(stamp.changedAt) > 10 { continue }
                     isWhole = false
                     project.read[file.url]?.isOutdated = true
                     project.failed[file.url] = stamp
@@ -324,9 +329,9 @@ final class GeminiSessions: Sendable {
             if isMissing(file) { logs = Logs() } else { logs.isOutdated = true }
             return
         }
-        guard logs.stamp != stamp || logs.isOutdated, logs.failed != stamp || abs(stamp.changedAt.timeIntervalSinceNow) < 10 else { return }
+        guard logs.stamp != stamp || logs.isOutdated else { return }
         guard stamp.size <= Self.largest, let data = try? Data(contentsOf: file), let entries = try? JSONDecoder().decode([Entry].self, from: data) else {
-            (logs.isOutdated, logs.failed) = (true, stamp)
+            logs.isOutdated = true
             return
         }
         logs = Logs(stamp: stamp)

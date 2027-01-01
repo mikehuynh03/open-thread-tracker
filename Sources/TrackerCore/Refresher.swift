@@ -288,7 +288,7 @@ public actor Refresher {
                 // Later than anything read in this pass, or what he typed a moment ago would count as unseen.
                 saved.seenAt[one.sessionID] = max(now, last.addingTimeInterval(0.001))
             }
-            if let known, let others = others.known, unsure.isEmpty { saved.keep(only: known.union(others).union(live.map(\.sessionID))) }
+            if let known, !others.historyIncomplete, let others = others.known, unsure.isEmpty { saved.keep(only: known.union(others).union(live.map(\.sessionID))) }
         }
 
         let inputs = Inputs(live: live, worktrees: worktrees, hasOrca: orcaIsRunning, saved: saved, untold: untold, openPages: lavishPages.open(), t3: t3,

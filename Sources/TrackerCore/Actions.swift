@@ -277,9 +277,15 @@ public actor Actions {
         guard let agent = tapped.facts.agent else { return try checkSession(id, isStill: nil, in: claude.appending(path: "sessions"), process: process) }
         let (live, _, _, found) = try readAgain(tapped)
         guard live == nil else { throw ActionError.moved }
-        guard !found.timedOut, found.known != nil else { throw ActionError.unchecked }
-        // Only Codex can start one again, and only by its own id. A thread of T3 goes by T3's.
-        guard agent.id == "codex", found.facts.contains(where: { $0.sessionID == id && !$0.isInT3 }) else { throw ActionError.moved }
+        guard !found.timedOut else { throw ActionError.unchecked }
+        let matches = found.facts.filter { $0.sessionID == id }
+        guard matches.count == 1, let fresh = matches.first, fresh.agent == agent, !fresh.isInT3,
+              fresh.cwd == tapped.facts.cwd else { throw ActionError.moved }
+        if agent.id == "gemini" {
+            guard fresh.lastMessageAt == tapped.facts.lastMessageAt else { throw ActionError.changed }
+            return
+        }
+        guard agent.id == "codex", found.known != nil else { throw ActionError.unchecked }
         guard let loaded = try? agents?.loaded() else { throw ActionError.unchecked }
         guard !loaded.contains(id) else { throw ActionError.stillLoaded }
     }
@@ -600,7 +606,9 @@ func checkFolder(_ facts: Facts) throws(ActionError) {
     guard isAbsolute(facts.cwd), facts.cwd.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,
           (try? URL(filePath: facts.cwd).resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { throw .folderGone }
     let id = facts.ownID
-    if facts.agent != nil { guard facts.agent?.id == "codex", facts.sessionID == "codex:" + id, UUID(uuidString: id) != nil else { throw .unreadable } }
+    if let agent = facts.agent {
+        guard !facts.isInT3, facts.sessionID == agent.id + ":" + id, facts.resumeProgram != nil else { throw .unreadable }
+    }
     guard !id.isEmpty, !id.hasPrefix("-"), id.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil else { throw .unreadable }
 }
 

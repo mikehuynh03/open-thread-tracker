@@ -41,13 +41,14 @@ public final class AgentProcesses: Sendable {
     }
 
     /// `daemons` are the Codex processes that serve others, by pid. `others` are his further ones, such as `codex exec`: they too hold sessions.
-    public func all() throws -> (terminals: [AgentProcess], daemons: [Int32], others: [Int32]) {
+    func all() throws -> OtherAgents.Processes {
         let running = try ownProcesses()
         let found = known.withLock { known in
             var next: [Int32: Known] = [:]
             for info in running {
                 let pid = info.kp_proc.p_pid, start = info.kp_proc.p_un.__p_starttime, command = name(of: info)
-                guard isInFront(info) || command.hasPrefix("codex") else { continue }
+                // A suspended or noninteractive Gemini can still own a saved conversation.
+                guard isInFront(info) || command.hasPrefix("codex") || command.hasPrefix("gemini") || isInterpreter(command) else { continue }
                 if let old = known[pid], old.start.tv_sec == start.tv_sec, old.start.tv_usec == start.tv_usec, old.command == command {
                     next[pid] = old
                 } else if let program = read(info) {
@@ -59,18 +60,16 @@ public final class AgentProcesses: Sendable {
         }
         let front = Set(running.filter(isInFront).map(\.kp_proc.p_pid))
         let sitting = found.filter { front.contains($0.key) && !$0.value.isHeadless }
-        let terminals = sitting.filter { pid, one in
-            !sitting.contains { other, two in
-                guard other != pid, two.process.tty == one.process.tty else { return false }
-                // Of a wrapper and its child the inner one counts. Another agent it started for itself isn't what he sits in front of.
-                return two.agent == one.agent ? two.process.parents.contains(pid) : one.process.parents.contains(other)
-            }
+        let terminals = terminalOwners(sitting.mapValues { ($0.agent, $0.process) })
+        let codex = found.filter { $0.value.agent.id == "codex" && !terminals.contains($0.key) }
+        var hidden: [String: Set<String?>] = [:]
+        for (pid, program) in found where program.agent.id == "gemini" && sitting[pid] == nil {
+            hidden[program.agent.id, default: []].insert(folder(of: pid))
         }
-        let codex = found.filter { $0.value.agent.id == "codex" && terminals[$0.key] == nil }
-        return (terminals.map { pid, one in
+        return (sitting.filter { terminals.contains($0.key) }.map { pid, one in
                     AgentProcess(pid: pid, agent: one.agent, arguments: one.arguments, folder: folder(of: pid), process: one.process)
                 }.sorted { $0.pid < $1.pid },
-                codex.filter(\.value.isDaemon).keys.sorted(), codex.filter { !$0.value.isDaemon }.keys.sorted())
+                codex.filter(\.value.isDaemon).keys.sorted(), codex.filter { !$0.value.isDaemon }.keys.sorted(), hidden)
     }
 
     /// Nil when it can't be read, because it is just starting or ending. The inner nil is no agent.
@@ -87,7 +86,7 @@ public final class AgentProcesses: Sendable {
                                     startedAt: Date(timeIntervalSince1970: TimeInterval(info.kp_proc.p_un.__p_starttime.tv_sec)),
                                     app: appAround(around.map(\.program).filter { program in ownApp.map { !program.hasPrefix($0) } ?? true }),
                                     parents: [pid] + around.map(\.pid))
-        return Program(agent: Agent(id: agent.id, name: agent.name), arguments: arguments, isHeadless: rest.contains(where: agent.headless.contains),
+        return Program(agent: Agent(id: agent.id, name: agent.name), arguments: arguments, isHeadless: !agent.isInteractive(rest),
                        isDaemon: rest.contains("app-server"), process: process)
     }
 }
@@ -103,13 +102,31 @@ extension AgentProcess {
     }
 }
 
-private extension KnownAgent {
+/// Terminal wrappers can remain alive alongside their child. Count only the innermost
+/// wrapper of one CLI, and leave agents launched by a different CLI out of its terminal.
+func terminalOwners(_ sitting: [Int32: (agent: Agent, process: ClaudeProcess)]) -> Set<Int32> {
+    Set(sitting.filter { pid, one in
+        !sitting.contains { other, two in
+            guard other != pid, two.process.tty == one.process.tty else { return false }
+            return two.agent == one.agent ? two.process.parents.contains(pid) : one.process.parents.contains(other)
+        }
+    }.keys)
+}
+
+extension KnownAgent {
+    func isInteractive(_ rest: ArraySlice<String>) -> Bool {
+        #if !os(Windows)
+        if id == "gemini" { return GeminiSessions.isInteractive(Array(rest)) }
+        #endif
+        return !rest.contains(where: headless.contains)
+    }
+
     func fits(_ paths: [String]) -> Bool {
         programs.contains { one in paths.contains { one.contains("/") ? $0.contains(one) : $0.split(separator: "/").last.map(String.init) == one } }
     }
 }
 
-private func isInterpreter(_ path: String) -> Bool {
+func isInterpreter(_ path: String) -> Bool {
     let name = path.split(separator: "/").last?.lowercased() ?? ""
     return ["node", "bun", "deno"].contains(name) || name.hasPrefix("python")
 }
@@ -138,7 +155,7 @@ func parseArguments(_ data: Data) -> (arguments: [String], environment: [String:
     var environment: [String: String] = [:]
     for text in texts.dropFirst(count) {
         // Passwords and keys can be among the rest, so nothing else is kept.
-        for name in ["TERM_PROGRAM", "ORCA_PANE_KEY", "WARP_FOCUS_URL", "CODEX_HOME"] where environment[name] == nil && text.starts(with: Data("\(name)=".utf8)) {
+        for name in ["TERM_PROGRAM", "ORCA_PANE_KEY", "WARP_FOCUS_URL", "CODEX_HOME", "GEMINI_CLI_HOME"] where environment[name] == nil && text.starts(with: Data("\(name)=".utf8)) {
             environment[name] = String(decoding: text.dropFirst(name.utf8.count + 1), as: UTF8.self)
         }
     }

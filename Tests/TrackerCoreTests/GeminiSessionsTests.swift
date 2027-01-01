@@ -1,3 +1,4 @@
+#if !os(Windows)
 import Foundation
 import Testing
 @testable import TrackerCore
@@ -358,3 +359,38 @@ func theseGeminisHaveNobodyInFront(_ arguments: [String]) { #expect(!GeminiSessi
     try desk.typed("c", in: "legacy", (1, "Nowhere"))
     #expect(try desk.look().isEmpty)
 }
+
+@Test func aChangedGeminiRootInvalidatesAnOldResumeFolder() throws {
+    let desk = try Desk()
+    try desk.session("a", his(1, "Basil"))
+    try desk.typed("a", (1, "Basil"))
+    #expect(try desk.look()["a"]?.facts.cwd == "/garden")
+    try desk.project("garden", root: "/updated/garden")
+    #expect(try desk.look()["a"]?.facts.cwd == "/updated/garden")
+    try FileManager.default.removeItem(at: desk.folder().appending(path: ".project_root"))
+    #expect(try desk.look().isEmpty)
+}
+
+@Test func anUnreadableGeminiLogIsRetriedWithTheSameStamp() throws {
+    let desk = try Desk()
+    try desk.session("a", his(1, "Basil"))
+    try desk.typed("a", (1, "Basil"))
+    let file = desk.folder().appending(path: "logs.json")
+    let correct = try Data(contentsOf: file)
+    try desk.write(Data(repeating: 32, count: correct.count), to: file, changed: 0)
+    #expect(try desk.look().isEmpty)
+    try desk.write(correct, to: file, changed: 0)
+    #expect(try desk.look()["a"]?.facts.firstPrompt == "Basil")
+}
+
+@Test func aSymlinkedProjectDoesNotMakeALiveSessionLookClosed() throws {
+    let desk = try Desk(), folder = desk.home.appending(path: "real"), link = desk.home.appending(path: "shortcut")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+    try desk.project("garden", root: link.path)
+    try desk.session("a", his(2, "Basil"))
+    try desk.typed("a", (2, "Basil"))
+    #expect(try desk.look(terminal(1, from: 0, in: folder.path))["a"]?.pid == 1)
+}
+
+#endif
