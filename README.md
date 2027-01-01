@@ -2,7 +2,7 @@
 
 A small app for macOS, Linux and Windows that shows local Claude Code, Codex, OpenCode and Gemini CLI sessions in a floating row. Point at a project icon to see its open threads. Each card shows the agent and the app it runs in, with a picture from the conversation when there is one.
 
-<img src="docs/demo.gif" width="960" alt="A short clip in four steps. The app is installed with three commands. Claude Code runs in Cursor and Warp. A red dot appears on a project in the tracker. A click on its card brings the right Cursor terminal to the front.">
+<img src="docs/demo.gif" width="960" alt="A short clip in four steps. The app is installed with three commands. Claude runs in Cursor and Codex in Warp. A red dot appears on a project in the tracker. A click on its card brings the right Cursor terminal to the front.">
 
 <sub>The tracker in this clip is its real interface with made-up sessions. The windows around it are drawn.</sub>
 
