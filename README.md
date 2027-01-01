@@ -2,15 +2,17 @@
 
 A small app for macOS, Linux and Windows that shows local Claude Code, Codex, OpenCode and Gemini CLI sessions in a floating row. Point at a project icon to see its open threads. Each card shows the agent and the app it runs in, with a picture from the conversation when there is one.
 
-<img src="docs/demo.gif" width="960" alt="A short clip in six steps. The app is installed with three commands. Claude runs in Orca and Codex in Warp. While someone types in Warp, Claude asks a question and its card opens by itself. Option+1 answers it, with an Undo before the answer reaches Claude. A finished OpenCode session is removed from the row, also with an Undo. A click on Claude's card brings its terminal in Orca to the front.">
+<img src="docs/demo.gif" width="960" alt="A short clip in six steps. The app is installed with three commands. Claude runs in Orca and Codex in Warp. While someone types in Warp, Claude asks a question and its card opens by itself. Control+Option+1 answers it, with an Undo before the answer reaches Claude. A finished OpenCode session is removed from the row, also with an Undo. A click on Claude's card brings its terminal in Orca to the front.">
 
 <sub>The tracker in this clip is its real interface with made-up sessions. The windows and keys around it are drawn.</sub>
 
 A red dot means a session needs you. A blue dot means one is working. Click a card to switch back to its terminal or app.
 
-On macOS a card opens by itself when a session asks something. It stays for 8 seconds, and the pointer on it stops the time. Option+1 to 3 press the card's buttons while it is open. Otherwise those keys are free.
+On macOS a card opens by itself when a session asks something. It stays for 8 seconds, and the pointer on it stops the time. Control+Option+1 to 3 press the card's buttons while it is open. Otherwise those keys are free.
 
-At most one card a minute opens for a new question. Others wait behind "1 more" on an open card or as red dots. In a call or a game, or with the screen locked, cards wait until afterwards. No card opens for a session in front of you. Outside Orca and T3 Code the tracker can't tell which terminal you see, so none opens for any session in the app in front.
+A question opens a card only if the session ends its turn with the line from [Show questions on the card](#show-questions-on-the-card). A menu the tracker can detect, such as Claude's permission prompts, opens one without it.
+
+At most one card a minute opens for a new question. Others wait behind "1 more" on an open card or as red dots. In a call or a game, or with the screen locked, cards wait until afterwards. No card opens for a session in front of you. Outside Orca and T3 Code the tracker can't tell which terminal you see, so none opens for any session in the app in front. In tmux it doesn't know the app at all, so a card can open there for the session you are looking at. While the row is tucked away, no card opens.
 
 To switch this off, click the tracker's icon in the menu bar and pick "Open a card when a session asks". The check mark is on at first. Linux and Windows show only the red dot.
 

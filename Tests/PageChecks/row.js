@@ -2266,7 +2266,7 @@
   const outside = () => tracker.pointer(40,innerHeight-40);
 
   comes('oak');
-  check('it opens by itself',isPopped() && $$('.fan .item').length===1 && text('.q')==='Water the oak?' && buttons()==='⌥1Yes|⌥2No' && keys()===2 && !count('typing') && !!icon('garden').querySelector('.dot'));
+  check('it opens by itself',isPopped() && $$('.fan .item').length===1 && text('.q')==='Water the oak?' && buttons()==='⌃⌥1Yes|⌃⌥2No' && keys()===2 && !count('typing') && !!icon('garden').querySelector('.dot'));
   check('only the one that asks',titles().join()==='Title oak' && goal().width===334 && !isShown($('.more')) && text('.name span')==='garden');
   const photo = $('.photo'), growth = photo.getAnimations()[0], beginning = () => middle(photo).every((at,axis) => Math.abs(at-middle(icon('garden'))[axis])<1) && box(photo).width<44;
   if (still) check('with Reduce Motion it only fades, in 100 ms',!growth && $('.fan').getAnimations()[0]?.effect.getTiming().duration===100
@@ -2283,7 +2283,8 @@
   check('then it can scroll like any card',getComputedStyle($('.fan')).overflowY==='auto' && isAt(surface,goal()));
   const type = selector => getComputedStyle($(selector)), large = selector => parseFloat(type(selector).fontSize);
   check('the question is what he reads first',large('.q')===19 && type('.q').fontWeight==='700' && large('.cover span')<19);
-  check('a thin line under the answers',$('.clock').offsetHeight===3 && box($('.clock')).y===box($('.ans')).bottom+13 && box($('.ans button')).height>=40);
+  check('a thin line under the answers',$('.clock').offsetHeight===3 && box($('.clock')).y===box($('.ans')).bottom+13);
+  check('the answers are 44 px high',$$('.ans button').length===2 && $$('.ans button').every(b => box(b).height===44));
   clock().pause(); skipTo(4000);
   check('it runs out to the left, and stands still with Reduce Motion',Math.abs(box($('.clock')).width/$('.clock').offsetWidth-(still ? 1 : .5))<.01 && box($('.clock')).x===box($('.ans')).x);
   clock().play();
@@ -2380,37 +2381,42 @@
   }
 
   comes('elm',{ask:{question:'Which one?',answers:['Oak','Elm','Fir']}});
-  check('three answers',buttons()==='⌥1Oak|⌥2Elm|⌥3Fir' && keys()===3);
+  check('three answers',buttons()==='⌃⌥1Oak|⌃⌥2Elm|⌃⌥3Fir' && keys()===3);
   const whole = [$('kbd').offsetWidth,$('kbd').offsetHeight].join();
   later(); tracker.press(3,card());
   check('the third one too',notes()==='Sending: Fir');
   later(); $('.undo')?.click(); await fold();
-  comes('elm',{ask:{question:'Which one?',answers:['Warm','Cool','Both']}});
+  comes('elm',{ask:{question:'Which one?',answers:['Oak','Elm','Fir']}});
   const tops = $$('.ans button').map(b => b.offsetTop);
-  check('three short answers fit on one line',tops.length===3 && new Set(tops).size===1);
+  check('three answers of three letters fit on one line',tops.length===3 && new Set(tops).size===1);
   await fold();
+  for (const answers of [['Ship it','Wait'],['Add them','Not yet']]) {
+    comes('elm',{ask:{question:'And now?',answers}});
+    check('on one line, 44 px high and whole: '+answers.join(),new Set($$('.ans button').map(b => b.offsetTop)).size===1 && $$('.ans button').every(b => box(b).height===44 && b.scrollWidth<=b.clientWidth));
+    await fold();
+  }
   comes('elm',{ask:{question:'Which one?',answers:['Oak','Elm','Fir','Ash']}});
-  check('at most three',buttons()==='⌥1Oak|⌥2Elm|⌥3Fir|Ash' && keys()===3);
+  check('at most three',buttons()==='⌃⌥1Oak|⌃⌥2Elm|⌃⌥3Fir|Ash' && keys()===3);
   await fold();
   comes('elm',{ask:{question:'What now?',answers:['Put the whole thing live now and tell everybody about it','No']}});
   check('a long answer leaves its shortcut whole',$('.ans button').offsetHeight>45 && [$('kbd').offsetWidth,$('kbd').offsetHeight].join()===whole);
   await fold();
   comes('elm',{app:'Zed'});
-  check('one button outside Orca',buttons()==='⌥1Open in Zed' && keys()===1);
+  check('one button outside Orca',buttons()==='⌃⌥1Open in Zed' && keys()===1);
   later(); tracker.press(1,card());
   check('and it opens the session',last('open')?.id==='elm' && !$('.fan') && keys()===0);
   show([thread('elm',[asks('elm')]),thread('yew',[runs('yew')]),...rest]); show([thread('elm',[asks('elm')]),thread('yew',[asks('yew')]),...rest]); announce('yew');
   check('no card while that click is still carried out',!$('.fan'));
   end('open'); await fold();
   comes('elm',{app:'Zed',answerTo:'t1'});
-  check('outside Orca with a target it has its answers',buttons()==='⌥1Yes|⌥2No' && keys()===2 && text('.in')==='in Zed');
+  check('outside Orca with a target it has its answers',buttons()==='⌃⌥1Yes|⌃⌥2No' && keys()===2 && text('.in')==='in Zed');
   later(); tracker.press(2,card());
   check('and a shortcut answers',!$('.fan') && notes()==='Sending: No' && isShown($('.note .undo')));
   later(); $('.undo')?.click(); await fold();
   comes('elm',{app:'Zed',answerTo:'t1'}); await landed(); later();
   const visited = count('open');
   show([thread('elm',[asks('elm',{app:'Zed'})]),...rest]); tracker.press(1,card());
-  check('without its target the card stays, and takes no shortcut at once',isPopped() && buttons()==='⌥1Open in Zed' && keys()===1 && count('open')===visited);
+  check('without its target the card stays, and takes no shortcut at once',isPopped() && buttons()==='⌃⌥1Open in Zed' && keys()===1 && count('open')===visited);
   await fold();
   comes('elm',{app:''});
   check('none in an app that is not known',isPopped() && !buttons() && keys()===0);
@@ -2418,14 +2424,14 @@
 
   const atMenu = {atMenu:true,ask:undefined};
   comes('fir',atMenu);
-  check('a menu',text('.q')==='Waiting at a menu' && buttons()==='⌥1Open in Orca' && keys()===1);
+  check('a menu',text('.q')==='Waiting at a menu' && buttons()==='⌃⌥1Open in Orca' && keys()===1);
   later(); tracker.press(1,card());
   check('opens in Orca',last('open').id==='fir'); end('open'); await fold();
   tracker.pointer(innerWidth-300,300); await openCard(icon('garden'));
   check('a card he opens himself has none there, nor shortcuts',text('.q')==='Waiting at a menu' && !buttons() && !$('kbd,.clock') && keys()===0);
   await leave();
   comes('fir',{...atMenu,app:'Warp'});
-  check('a menu in another app',buttons()==='⌥1Open in Warp');
+  check('a menu in another app',buttons()==='⌃⌥1Open in Warp');
   later();
   $('.item')?.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
   check('his right-click menu stops the clock too',last('menu')?.name==='Title fir' && pace()==='paused');
@@ -2440,7 +2446,7 @@
   tracker.press(1,card());
   check('nor to one from before',count('delete')===deletes && isPopped());
   later(); $$('.ans button')[1]?.click();
-  check('he keeps it and all is back',buttons()==='⌥1Open in Orca' && keys()===1 && pace()==='running');
+  check('he keeps it and all is back',buttons()==='⌃⌥1Open in Orca' && keys()===1 && pace()==='running');
   later(); $('.bin')?.click(); later(); $('.ans button')?.click();
   check('a removal ends the card',!$('.fan') && count('delete')===deletes+1 && notes()==='Removed “Title fir”' && keys()===0);
   later(); $('.undo')?.click(); tracker.deleteEnded(last('delete').action,{}); await fold();
@@ -2455,7 +2461,7 @@
 
   const typings = count('typing');
   comes('reed',{ask:{question:'Which reed?',answers:[]}});
-  check('no ready answers',buttons()==='⌥1Say anything|Send' && keys()===1 && count('typing')===typings);
+  check('no ready answers',buttons()==='⌃⌥1Say anything|Send' && keys()===1 && count('typing')===typings);
   later(); tracker.press(1,card());
   check('the shortcut puts his cursor there',last('typing')?.on===true && document.activeElement===$('.ans input') && pace()==='paused' && keys()===0);
   outside(); await wait(400);
@@ -2477,7 +2483,7 @@
   comes('pine'); await landed(); later();
   const before = count('open');
   show([thread('pine',[asks('pine',{app:'Zed'})]),...rest]); tracker.press(1,card());
-  check('but not right after the answers have',isPopped() && buttons()==='⌥1Open in Zed' && count('open')===before);
+  check('but not right after the answers have',isPopped() && buttons()==='⌃⌥1Open in Zed' && count('open')===before);
   later(); tracker.press(1,card());
   check('a moment later it does',count('open')===before+1 && last('open').id==='pine');
   end('open'); await fold();
@@ -2519,8 +2525,9 @@
   $('.find')?.click(); quiet('while Find is open'); $('.find')?.click(); tracker.leave(); await arrived();
   comes('oak'); later(); tracker.press(1,card()); await landed(); point($('.note'));
   quiet('while he points at a note'); tracker.leave(); later(); $('.undo')?.click(); await landed();
-  for (const when of ['later','never']) {
-    show([thread('dill',[runs('dill')]),...rest]); show([thread('dill',[asks('dill')]),...rest]); tracker.announce({fresh:['dill'],seen:[],when});
+  // `later` comes last and each has its own minute, or something else would keep the card away.
+  for (const when of ['never','later']) {
+    show([thread('dill',[runs('dill')]),...rest]); show([thread('dill',[asks('dill')]),...rest]); ahead += 61000; tracker.announce({fresh:['dill'],seen:[],when});
     check('none with '+when,!$('.fan'));
   }
 
@@ -2532,6 +2539,12 @@
   tracker.press(1,teal);
   check('and the shortcut is over then',!$('.note'));
   await fold();
+  comes('teal');
+  const wasEarly = isPopped() && isRowHot();
+  switchOff();
+  check('also in its first second',wasEarly && !$('.fan') && keys()===0 && !!icon('garden').querySelector('.dot'));
+  await fold();
+  check('and the end of that second brings nothing back',await wait(1100).then(() => !$('.fan') && goal().height===58 && isHot()));
   comes('teal',{ask:{question:'Which teal?',answers:[]}}); later(); tracker.press(1,card());
   const wasWriting = last('typing').on;
   switchOff(); await landed();
@@ -2815,6 +2828,13 @@
   check('after going on it brings the first one back, and the second counts again',second==='ash' && who()==='oak' && others()==='2 more' && !$('.note'));
   click('.more');
   check('and is the next one',who()==='ash');
+  {
+    await anew(); come(['oak','ash']); push(1); const waiting = who(), sentBefore = count('answer');
+    says('never'); click('.undo');
+    check('switched off with the next question on the card, Undo only cancels',waiting==='ash' && isDot('oak','ash') && !$('.note') && keys()===0 && count('answer')===sentBefore);
+    later(61); says('now');
+    check('and neither comes when it is on again',isDot('oak','ash'));
+  }
   await anew(); set({oak:asks('oak')}); await openCard(icon('oak')); $('.ans button')?.click(); await leave(); click('.undo');
   check('Undo on a card he opened himself only cancels',isDot('oak') && !$('.note'));
   await anew(); come(['oak']); push(1); await landed(); await openCard(icon('ash')); click('.note .undo');

@@ -1,4 +1,4 @@
-/// Which of Option+1 to 3 are taken, and for which card. A key he holds down stays as it is until it comes up,
+/// Which of Control+Option+1 to 3 are taken, and for which card. A key he holds down stays as it is until it comes up,
 /// or macOS would repeat its character into the app he is in. How a key is taken comes from outside, so tests need no keyboard.
 public struct ShortcutKeys<Key> {
     private struct Taken {

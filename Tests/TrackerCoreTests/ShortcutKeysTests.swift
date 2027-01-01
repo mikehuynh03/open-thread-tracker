@@ -98,7 +98,7 @@ private func same(_ press: (n: Int, card: Int)?, _ n: Int, of card: Int) -> Bool
     keys.take(2, for: 7)
     keyboard.down = [1, 2]
     #expect(keys.pressed(try #require(keyboard.taken[1])) != nil)
-    // The 2 is down too, but he never pressed Option+2.
+    // The 2 is down too, but he never pressed Control+Option+2.
     keyboard.down = [2]
     keys.take(0, for: 7)
     #expect(!keys.isWaiting)

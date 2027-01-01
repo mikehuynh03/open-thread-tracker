@@ -5,7 +5,8 @@ import TrackerCore
 private let log = Logger(subsystem: "io.github.mikehuynh03.open-thread-tracker", category: "popup")
 private let codes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3]
 
-/// Option+1 to 3, taken from whatever app he is in while a card has buttons for them. macOS asks for no permission for this.
+/// Control+Option+1 to 3, taken from whatever app he is in while a card has buttons for them. macOS asks for no permission for this.
+/// Option alone with a digit types `#`, `@` or `|` on many layouts.
 /// It has to stay for as long as the app runs, because the handler keeps no reference of its own.
 @MainActor
 final class Shortcuts {
@@ -15,13 +16,13 @@ final class Shortcuts {
     private var timer: Timer?
     private var keys = ShortcutKeys<EventHotKeyRef>(register: { n, id in
         var key: EventHotKeyRef?
-        let status = RegisterEventHotKey(UInt32(codes[n - 1]), UInt32(optionKey), EventHotKeyID(signature: 0x54524b31, id: id), GetApplicationEventTarget(), 0, &key)
+        let status = RegisterEventHotKey(UInt32(codes[n - 1]), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x54524b31, id: id), GetApplicationEventTarget(), 0, &key)
         // The buttons still take clicks.
-        if status != noErr { log.error("Option+\(n) refused: \(status)") }
+        if status != noErr { log.error("Control+Option+\(n) refused: \(status)") }
         return key
     }, unregister: { UnregisterEventHotKey($0) }, isDown: { n in
-        // Once Option is up, macOS can only repeat a plain digit. We never took that, so the shortcut can go back.
-        CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+        // Once Control or Option is up, macOS can only repeat what the rest types, after a hold of half a second. We never took that, so the shortcut can go back.
+        CGEventSource.flagsState(.combinedSessionState).contains([.maskControl, .maskAlternate])
             && CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(codes[n - 1]))
     })
 
@@ -39,7 +40,7 @@ final class Shortcuts {
         if !isListening { log.error("no shortcuts, the handler was refused: \(status)") }
     }
 
-    /// Option+1 up to Option+`count`, at most 3. 0 gives all back, a key he holds down once it comes up.
+    /// Control+Option+1 up to Control+Option+`count`, at most 3. 0 gives all back, a key he holds down once it comes up.
     func take(_ count: Int, for card: Int) {
         // Or the keys would be gone from his app, and nothing would hear them.
         guard isListening else { return }

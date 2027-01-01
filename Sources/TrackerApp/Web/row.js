@@ -494,7 +494,7 @@ window.tracker = (() => {
     slot.replaceChildren();
     if (!ask && !atMenu) return;
     const withShortcut = (button,n = 1) => {
-      if (popped && n <= 3) button.prepend(make('kbd','','⌥'+n));
+      if (popped && n <= 3) button.prepend(make('kbd','','⌃⌥'+n));
       return button;
     };
     if (app !== undefined) {
