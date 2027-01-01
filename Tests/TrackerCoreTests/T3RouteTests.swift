@@ -230,7 +230,8 @@ private final class FakeT3: Sendable {
         } catch { return error as? ActionError ?? .unknownApp }
     }
 
-    @Test func codexRequiresTheExactThreadDriverNativeSessionAndLastReply() async throws {
+    @Test(arguments: [false, true])
+    func codexRequiresTheExactThreadDriverNativeSessionAndLastReply(withChild: Bool) async throws {
         let t3 = try FakeT3(), route = route(t3)
         var session = live(link, "codex:t3:mcp:plum-1")
         session.codexNativeID = claude
@@ -242,6 +243,7 @@ private final class FakeT3: Sendable {
         await #expect(throws: ActionError.moved) { try await attempt(session) }
         t3.state.withLock {
             $0.driver = "codex"
+            if withChild { $0.extra["subagents"] = #""subagents":[{"status":"running","origin":"app_owned","childThreadId":"child"}]"# }
             $0.extra["modelSelection"] = #""modelSelection":{"instanceId":"codex"}"#
         }
         await #expect(throws: ActionError.askChanged) { try await attempt(session) }
@@ -329,6 +331,8 @@ private final class FakeT3: Sendable {
             (.notReady, "archivedAt", #""archivedAt":"2026-12-30T10:00:00Z""#), (.notReady, "deletedAt", #""deletedAt":"2026-12-30T10:00:00Z""#), (.notReady, "archivedAt", #""other":1"#),
             (.notReady, "runtimeRequests", #""runtimeRequests":[{"status":"pending"}]"#), (.notReady, "runtimeRequests", #""runtimeRequests":[{"status":"new word"}]"#),
             (.notReady, "subagents", #""subagents":[{"status":"running"}]"#), (.notReady, "turnItems", #""turnItems":[{"type":"dynamic_tool","status":"running"}]"#),
+            (.notReady, "subagents", #""subagents":[{"status":"running","origin":"provider_native","childThreadId":"child"}]"#),
+            (.notReady, "subagents", #""subagents":[{"status":"running","origin":"app_owned","childThreadId":null}]"#),
             (.notReady, "pendingBackgroundTasks", #""pendingBackgroundTasks":[{"kind":"command","awaited":true}]"#), (.notReady, "pendingBackgroundTasks", #""pendingBackgroundTasks":[{"kind":"subagent"}]"#),
             (.moved, "nativeThreadRef", #""nativeThreadRef":{"nativeId":"another"}"#), (.moved, "activeProviderThreadId", #""activeProviderThreadId":"p-2""#), (.moved, "modelSelection", #""modelSelection":{"instanceId":"codex"}"#),
         ]
@@ -356,6 +360,20 @@ private final class FakeT3: Sendable {
         let t3 = try FakeT3()
         t3.state.withLock { $0.extra = ["pendingBackgroundTasks": #""pendingBackgroundTasks":[{"kind":"command"}]"#, "subagents": #""subagents":[{"status":"completed"}]"#] }
         #expect(await tap(t3) == nil)
+    }
+
+    @Test func aRunningT3ChildDoesNotHoldUpAnAnswerToItsFinishedParent() async throws {
+        let t3 = try FakeT3()
+        t3.state.withLock {
+            $0.extra["subagents"] = #""subagents":[{"status":"running","origin":"app_owned","childThreadId":"child"}]"#
+            $0.runs[0]["status"] = "waiting"
+        }
+        #expect(await tap(t3) == .notReady)
+        #expect(t3.answers.isEmpty)
+
+        t3.state.withLock { $0.runs[0]["status"] = "completed" }
+        #expect(await tap(t3) == nil)
+        #expect(t3.texts() == ["Plums?", "Pick them?", "Pick them"])
     }
 
     @Test func anAnswerGoesOnlyWhereTheCardSaid() async throws {

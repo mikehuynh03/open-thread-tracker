@@ -336,13 +336,23 @@ private struct T3State: Decodable {
     }
     struct Step: Decodable { let type, status: String }
     struct State: Decodable { let status: String }
+    struct Subagent: Decodable {
+        let status: String
+        let origin, childThreadId: String?
+
+        // A separate T3 child can keep running after Claude has handed the parent back to the user.
+        var runsIndependently: Bool {
+            status == "running" && origin == "app_owned" && childThreadId?.isEmpty == false
+        }
+    }
 
     let thread: Thread
     let providerThreads: [ProviderThread]
     let runs: [Run]
     let messages: [Message]
     let turnItems: [Step]
-    let subagents, runtimeRequests: [State]
+    let subagents: [Subagent]
+    let runtimeRequests: [State]
 
     func message(_ id: String) -> Message? { messages.first { $0.id == id } }
     func run(of message: String) -> Run? { runs.first { $0.userMessageId == message } }
@@ -367,12 +377,11 @@ private struct T3State: Decodable {
         return Turn(run: run.id, providerThread: provider.id)
     }
 
-    /// T3's own rule for a thread that isn't done yet: helpers count, and commands left running only when Claude waits for them.
     private func isAtWork(_ provider: ProviderThread) -> Bool {
         let active = ["pending", "running", "waiting"]
         return runs.contains { !["completed", "interrupted", "failed", "cancelled", "rolled_back"].contains($0.status) }
             || provider.pendingBackgroundTasks.contains { !["command", "monitor"].contains($0.kind) || $0.awaited == true || $0.needsUserAction == true }
-            || subagents.contains { active.contains($0.status) }
+            || subagents.contains { active.contains($0.status) && !$0.runsIndependently }
             || turnItems.contains { $0.type == "dynamic_tool" && active.contains($0.status) }
     }
 }
