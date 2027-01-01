@@ -294,6 +294,8 @@ private let reopened = "cd -LiteralPath 'C:/Windows/System32'; if ($?) { claude 
 private let reopened = "cd '/usr/bin' && claude --resume 'a'"
 #endif
 
+// MARK: Opening in Orca
+
 @Test func openingShowsTheSessionsOwnPaneAndRaisesOrca() async throws {
     let garden = try Garden(shownOpen: true)
     try garden.run("a", pid: 1)
@@ -307,13 +309,7 @@ private let reopened = "cd '/usr/bin' && claude --resume 'a'"
     try garden.run("a", pid: 1)
     #expect(await garden.actions.open("a", withPage: true) == nil)
     #expect(garden.calls == ["show term_1", "raise", "new page http://lavish/beds in w", "show term_1"])
-}
-
-@Test func heIsInOrcaBeforeThePagesAddressIsAskedFor() async throws {
     // Lavish can take a while to start, and he shouldn't wait for it in another app.
-    let garden = try Garden(shownOpen: true, page: "/beds")
-    try garden.run("a", pid: 1)
-    #expect(await garden.actions.open("a", withPage: true) == nil)
     #expect(garden.orca.desk.withLock { $0.wasRaisedFirst })
 }
 
@@ -442,6 +438,8 @@ func aSlowPageCountsAsOpenOnceItsTabIsThere(isThere: Bool) async throws {
     #expect(await garden.actions.open("not on the string") == .moved)
 }
 
+// MARK: Other apps
+
 @Test func aSessionThatRunsOutsideOrcaIsNotStartedTwice() async throws {
     let garden = try Garden()
     try garden.run("a", pid: 9)
@@ -520,13 +518,11 @@ func anAppThatStaysOutOfSightIsNamedAndNothingCountsAsSeen(error: ActionError) a
     #expect(garden.others.calls.withLock { $0 } == ["show Zed at \(middle)"])
 }
 
+// MARK: T3 Code
+
 private let plums = URL(string: "t3code://threads/env-1/plums")!
 
-@Test func aThreadInT3IsShownByItsLinkOpenOrClosed() async throws {
-    let open = try Garden(shownOpen: true, place: OtherApp(app: nil, link: plums), hasOrca: false, isInT3: true)
-    try open.t3.add("a", thread: "plums", used: start)
-    #expect(await open.actions.open("a") == nil)
-    #expect(open.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at \(deep)"])
+@Test func anArchivedThreadOpensInT3WithoutItsFolderUntilDeleted() async throws {
     // A second Claude beside T3's would write to the same transcript, so none is started here. Its folder can be gone too.
     let closed = try Garden(cwd: "/no/such/folder", saved: Saved(), hasOrca: false, isInT3: true)
     try closed.t3.add("a", thread: "plums", used: start, archived: true)
@@ -589,11 +585,14 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
     let garden = try Garden(shownOpen: true, place: OtherApp(app: nil, link: plums), hasOrca: false, isInT3: true)
     try garden.t3.add("a", thread: "plums", used: start)
     #expect(await garden.actions.open("a") == nil)
+    #expect(garden.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at \(deep)"])
     try garden.t3.add("a", thread: "plums", used: start, deleted: true)
     try garden.t3.add("b", "{")
     #expect(await garden.actions.open("a") == .unchecked)
     #expect(garden.others.calls.withLock { $0.count } == 1)
 }
+
+// MARK: Reopening
 
 @Test func aClaudeReadErrorWithoutOrcaNamesClaude() async throws {
     let garden = try Garden(hasOrca: false)

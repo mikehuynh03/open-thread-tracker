@@ -70,10 +70,11 @@
   const lefts = () => $$('.p').map(p => box(p).x).join();
   const planted = (...names) => names.map(name => ({...pond,name,letter:name[0].toUpperCase(),tile:'#'+[...name.slice(0,2)+name.at(-1)].map(c => c.charCodeAt().toString(16)).join('')}));
   const threadsOf = projects => projects.map(p => thread(p.name,undefined,p.name));
-  // ---- part row
-  const few = $('.few'), ring = $('.ring');
+  const few = $('.few'), ring = $('.ring'), badge = $('.few b');
   const tools = () => [$('.tuck'),$('.find')];
   const ringed = () => isShown(ring) ? $$('.p').find(p => middle(p).every((at,axis) => Math.abs(at-middle(ring)[axis])<.6))?.dataset.pj : null;
+  const restOn = async target => { const at = middle(target); tracker.pointer(...at); await wait(600); return at; };
+  // ---- part row
   const waits = (key,project,since) => thread(key,[session(key,{state:'needsYou',since,ask:{question:'Water?',answers:['Yes','No']}})],project);
   show([]);
   check('empty', !isShown(surface) && last('hot').rects.length === 0);
@@ -203,7 +204,7 @@
   check('broken icon', !$('.tile image') && text('.tile')==='G');
 
   // Tucked: what the collapsed icon shows, back to front.
-  const badge = $('.few b'), stack = () => fills(few);
+  const stack = () => fills(few);
   const five = planted('ash','birch','cedar','aspen','hawthorn'), colour = name => five.find(p => p.name===name).tile;
   const colours = (...names) => names.map(colour).join();
   show(threadsOf(five),{projects:five,here:'cedar'});
@@ -972,7 +973,6 @@
   // He rests on an answer, and something else slides under him.
   {
     const under = at => document.elementFromPoint(...at)?.closest('button');
-    const rest = async target => { const at = middle(target); tracker.pointer(...at); await wait(600); return at; };
     const peas = (app,picture=testIcon) => asking('peas',['Sow the early peas along the fence','Leave them in their paper bag'],{app,canUsePane:true,picture});
     const short = 'Rake', middling = 'Rake the long bed before the rain comes', words = (middling+' ').repeat(5), moss = thread('moss');
     show([peas(middling),moss]); await openCard();
@@ -990,7 +990,7 @@
 
     const tall = thread('tall',long.sessions), opens = count('open');
     show([peas(short),tall]); await openCard();
-    at = await rest($('.ans button'));
+    at = await restOn($('.ans button'));
     show([peas(words),tall]);
     const isPhoto = under(at)?.matches('.hit');
     press(...at);
@@ -1000,7 +1000,7 @@
 
     show([peas(short),moss]); await openCard();
     const {height} = goal();
-    at = await rest($('.item[data-thread=moss] .photo'));
+    at = await restOn($('.item[data-thread=moss] .photo'));
     show([peas(words),moss]);
     const isHigher = goal().height>height;
     press(...at);
@@ -1195,10 +1195,9 @@
   // Two presses on one spot, while something else slides under it.
   {
     const maple = thread('maple',[session('maple',{state:'needsYou',ask:{question:'Plant this tree? '.repeat(8),answers:Array.from({length:5},(_,i)=>String(i).repeat(60))}})]);
-    const rest = async target => { const at = middle(target); tracker.pointer(...at); await wait(600); return at; };
     const underNote = async () => {
       show([ash,maple]); await openCard(); remove('ash'); show([maple]); await leave(); await openCard();
-      return rest($('.note .undo'));
+      return restOn($('.note .undo'));
     };
     const isAnswer = at => !!document.elementFromPoint(...at)?.closest('.ans button');
     let at = await underNote(), undos = count('undo');
@@ -1215,7 +1214,7 @@
     show([ash,birch]); await openCard(); remove('ash'); const one = last('delete'); remove('birch'); const two = last('delete');
     show([maple]); await leave(); await openCard();
     $('.fan').scrollTop = 9999; await wait(50);
-    at = await rest($('.ans button'));
+    at = await restOn($('.ans button'));
     const early = count('open');
     press(...at); await wait(120);
     const photoCame = !!document.elementFromPoint(...at)?.closest('.top');
@@ -1227,7 +1226,7 @@
 
     show([thread('pine',[session('pine',{state:'needsYou',working:true,ask:{question:'Water it?',answers:['Yes','No, not before spring']}})])]); await openCard();
     remove('pine'); await wait(520);
-    at = await rest($$('.ans button')[1]);
+    at = await restOn($$('.ans button')[1]);
     press(...at); await wait(120);
     const answerCame = isAnswer(at);
     press(...at);
@@ -1701,12 +1700,11 @@
   await openCard($('.p[data-pj=garden]'));
   check('near the left edge only the panel shifts inward',isAt($('.icons'),near) && goal().left===14 && isAt(surface,goal()));
   // ---- part place
-  const few = $('.few'), ring = $('.ring'), badge = $('.few b'), tools = () => [$('.tuck'),$('.find')];
   const mouse = (type,node,x,y) => node?.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,detail:1,clientX:x,clientY:y}));
   // What the page hears in WebKit, in that order: `drop` comes before the button's own events, and the click also after a pull.
   const hold = (x,y) => { const node = document.elementFromPoint(x,y); mouse('mousedown',node,x,y); return node; };
-  const drag = (x,y) => tracker.drag?.(x,y);
-  const letGo = (node,x,y) => { tracker.drop?.(); mouse('mouseup',node,x,y); mouse('click',node,x,y); };
+  const drag = (x,y) => tracker.drag(x,y);
+  const letGo = (node,x,y) => { tracker.drop(); mouse('mouseup',node,x,y); mouse('click',node,x,y); };
   const pull = (x,y,toX,toY) => { const node = hold(x,y); drag(x+(toX-x)/2,y+(toY-y)/2); drag(toX,toY); letGo(node,toX,toY); };
   const gaps = (corner,r=goal()) => [corner[1]==='l' ? r.x : innerWidth-r.right, corner[0]==='t' ? r.y : innerHeight-r.bottom].join();
   // How far to pull it from where it rests to get it that far from that corner.
@@ -1721,7 +1719,6 @@
   const isMoved = (byX,byY,r=goal()) => isAt(surface,new DOMRect(r.x+byX,r.y+byY,r.width,r.height));
   const isPulled = () => !!surface.style.transform;
   const spots = () => $$('.p').map(p => [box(p).x,box(p).y].map(n => n.toFixed(1)).join()).join(' ');
-  const ringed = () => isShown(ring) ? $$('.p').find(p => middle(p).every((at,axis) => Math.abs(at-middle(ring)[axis])<.6))?.dataset.pj : null;
   const freeze = (motion,ms,look) => { if (!motion) return null; motion.pause(); motion.currentTime = ms; const seen = look(); motion.play(); return seen; };
   const asked = (id,answers=['Yes','No'],more={}) => thread(id,[session(id,{state:'needsYou',ask:{question:'Water?',answers},...more})]);
   const others = [['birch','#336655'],['cedar','#884422'],['fir','#225588']].map(([name,colour]) => ({...pond,name,colour,tile:colour}));
@@ -1729,10 +1726,10 @@
   const grow = more => show(structuredClone(woods),{projects,...more});
   const icon = name => $(`.p[data-pj=${name}]`);
 
-  tracker.place?.({corner:'bl',x:40,y:30});
+  tracker.place({corner:'bl',x:40,y:30});
   grow();
   check('it hangs where he had put it',gaps('bl')==='40,30' && isAt(surface,goal()) && atRest() && isHot() && !last('place'));
-  tracker.place?.(null); tracker.place?.({corner:'tr',x:300,y:200});
+  tracker.place(null); tracker.place({corner:'tr',x:300,y:200});
   check('Swift is asked only once, a later word may be old',gaps('bl')==='40,30');
 
   // A press that hardly moves.
@@ -1767,7 +1764,7 @@
   check('and then only its transform changes',changes.length===20 && changes.every(c => c.target===surface && c.attributeName==='style') && look()===before && sent.length===said && isMoved(187,-140));
   const steady = () => isMoved(187,-140) && isPulled();
   grow(); check('a state does not move it',steady() && !$('.fan') && !last('place'));
-  grow({here:'fir'}); tracker.hold(false); tracker.place?.(null);
+  grow({here:'fir'}); tracker.hold(false); tracker.place(null);
   check('nor does anything else from Swift',steady());
   await wait(250);
   check('nothing unfolds under his hand',!$('.fan') && !$('.shape.open') && steady());
@@ -1819,7 +1816,7 @@
     const [px,py] = middle($('.tuck')), node = hold(px,py);
     drag(px+30,py-30); await wait(40);
     const seen = box($('.p'));
-    tracker.drop?.();
+    tracker.drop();
     check('nor when he lets go on the way',still || Math.abs(box($('.p')).x-seen.x)<12 && Math.abs(box($('.p')).y-seen.y)<2);
     mouse('click',node,px+30,py-30); await leave(); await until(atRest);
     check('and it is where it belongs',isAt(surface,goal()) && put().startsWith('bl,'));
@@ -1839,7 +1836,7 @@
     const target = hold(px,py);
     drag(px+30,py+40); drag(px+60,py+80);
     const isStill = !!node && node.contains(target) && !isPulled() && JSON.stringify(goal())===r && $('.fan,.finder')===scrolls;
-    tracker.drop?.(); await wait(0);
+    tracker.drop(); await wait(0);
     check('not by '+what,isStill && count('place')===places);
   };
   await wait(520); show([asked('elm')]); await openCard();
@@ -1924,7 +1921,7 @@
   letGo(held,x+50,y);
   check('which is a click again',last('tuck').on===false);
   tracker.leave(); await turned();
-  drag(300,300); tracker.drop?.();
+  drag(300,300); tracker.drop();
   check('Swift alone pulls nothing',!isPulled() && gaps('tr')==='264,131');
   const right = new MouseEvent('mousedown',{bubbles:true,cancelable:true,button:2,clientX:x,clientY:y});
   $('.p').dispatchEvent(right); drag(300,300);
@@ -2101,12 +2098,11 @@
     const many = id => asked(id,['Beans and a fence around them','Nothing until the ground is warm','Both of them, and a bench','Whatever is left in the shed','Ask again when it has rained'],{line:''});
     // Orca is slow, and he looks at something else before it refuses.
     const openAway = async () => { await openCard(icon('fir')); $('.hit').click(); await leave(); };
-    const rest = async target => { const at = middle(target); tracker.pointer(...at); await wait(600); return at; };
     show([many('sow'),many('beans'),away],{projects}); await carry('br',40,150); await leave();
     await openAway(); await openCard(icon('garden'));
     const answer = $$('.ans button')[1];
     answer.scrollIntoView({block:'nearest'}); await wait(50);
-    let at = await rest(answer);
+    let at = await restOn(answer);
     const wasAnswer = under(at)===answer;
     end('open','Orca is busy');
     const slid = under(at);
@@ -2120,7 +2116,7 @@
     show([...Array.from({length:14},(_,i) => thread('fern'+i)),away],{projects}); await leave();
     await openAway(); $('.find').click(); await arrived();
     const row = $$('.rw')[3];
-    at = await rest(row);
+    at = await restOn(row);
     const wasRow = under(at)===row;
     end('open','Orca is busy');
     const opened = count('open'), other = under(at);
@@ -2194,7 +2190,7 @@
   // The page once more, as after a restart, with a place that can't be.
   for (const icon of $$('.p')) icon.remove();
   for (const name of ['shape.js','row.js']) await new Promise(done => { const script = document.createElement('script'); script.src = name; script.onload = done; document.body.append(script); });
-  tracker.place?.({corner:'bl',x:-123,y:-40}); grow();
+  tracker.place({corner:'bl',x:-123,y:-40}); grow();
   check('a saved place off the page heals',gaps('bl')==='6,30' && isAt(surface,goal()) && isInPage(goal()));
   // ---- end
   return `${passed} passed${failed.map(f => ` | FAILED ${f}`).join('')}`;

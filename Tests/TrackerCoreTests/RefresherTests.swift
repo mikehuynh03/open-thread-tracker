@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 
 private let start = Date(timeIntervalSince1970: 1_772_442_000)
 
-private final class FakeOrca: Orca {
+private final class FakeOrca: ReadOnlyOrca {
     struct Desk { var works = true, isFront = true, line: String? = "Digging", calls = 0, now = start.addingTimeInterval(600), asleep = 0.0, trees: [OrcaWorktree]? }
     let desk = Mutex(Desk())
     /// Orca hangs in it while a test holds it with `isHanging`.
@@ -34,14 +34,6 @@ private final class FakeOrca: Orca {
                                      OrcaPane(handle: "term_2", paneKey: "t:2", worktreeID: "w", worktreePath: "/g")],
                              tabs: [OrcaTab(worktreeID: "w", id: "t", title: nil, activeLeafID: "1", isActive: front)])
     }
-    func screen(_ terminal: String) throws -> OrcaScreen { fatalError() }
-    func show(_ terminal: String) throws { fatalError() }
-    func send(_ text: String, to terminal: String) throws -> SendResult { fatalError() }
-    func close(_ terminal: String) throws { fatalError() }
-    func create(worktree: String, command: String, title: String) throws -> String { fatalError() }
-    func browserTabs() throws -> [OrcaBrowserTab] { fatalError() }
-    func show(browserTab id: String, in worktree: String) throws { fatalError() }
-    func createBrowserTab(_ url: String, in worktree: String) throws { fatalError() }
 }
 
 /// Claude's folder and the app's own, both temporary.
@@ -265,6 +257,8 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
     #expect(await garden.pass()?.threads.first?.state == "resting")
 }
 
+// MARK: Failed and slow passes
+
 @Test func badPassesKeepTheLastGoodStateAndEightSecondsTurnItGrey() async throws {
     let garden = try Garden()
     try garden.open(1, "a")
@@ -347,12 +341,13 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
 @Test func aSessionFileOfNobodyKnowsWhomTurnsTheStringGrey() async throws {
     // Never read before, so which session it is can't be said. It must not look closed.
     let garden = try Garden()
-    try garden.open(1, "a")
     try garden.write("a", (0, true, "Dig"), (5, false, asks))
     try Data("{".utf8).write(to: garden.folder.appending(path: "claude/sessions/1.json"))
     for _ in 0..<12 { _ = await garden.pass(after: garden.refresher.pause(isTucked: false)) }
     #expect(await garden.pass()?.problem == "Can't read Orca")
 }
+
+// MARK: Sessions and their folders
 
 @Test func withoutOrcaTheRowWorksForEveryOtherApp() async throws {
     let garden = try Garden()
@@ -443,7 +438,8 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
     try garden.open(9, "a")
     try garden.write("a", (0, true, "Dig"))
     #expect(await garden.pass()?.threads.isEmpty == true)
-    #expect(try garden.onDisk.app.isEmpty && garden.onDisk.worktree.isEmpty)
+    let saved = try garden.onDisk
+    #expect(saved.app.isEmpty && saved.worktree.isEmpty)
 }
 
 @Test func aLiveSessionDoesNotAgeOut() async throws {
@@ -785,7 +781,6 @@ private extension Garden {
     let time = start.addingTimeInterval(604).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
     try add(#"{"type":"user","timestamp":"\#(time)","entrypoint":"cli","cwd":"/g","message":{"content":"<command-name>/clear</command-name><command-args></command-args>"}}"#)
     let state = try #require(await garden.pass())
-    #expect(state.threads.count(where: { $0.state == "needsYou" }) == 0)
     #expect(state.threads.isEmpty, "the new one shows once he writes in it")
     try garden.write("new", (620, true, "Rake"))
     #expect(await garden.pass()?.threads.flatMap(\.sessions).map(\.id) == ["new"])
@@ -794,7 +789,7 @@ private extension Garden {
     #expect(await garden.pass()?.threads.flatMap(\.sessions).map(\.id).sorted() == ["a", "new"])
 }
 
-// MARK: While a delete waits
+// MARK: App icons
 
 /// Has an icon for Zed and none for any other app.
 private final class Icons: Sendable {
@@ -889,8 +884,10 @@ private func iconFile(_ state: PageState?, of id: String, in garden: Garden) thr
     #expect(icons.asked.withLock { $0 } == 1)
 }
 
-private func deleting(_ ids: String..., at second: Double = 600) -> UndoToken {
-    UndoToken(ids: ids, at: start.addingTimeInterval(second), end: Task { [:] })
+// MARK: While a delete waits
+
+private func deleting(_ ids: String...) -> UndoToken {
+    UndoToken(ids: ids, at: start.addingTimeInterval(600), end: Task { [:] })
 }
 
 @Test func aSessionThatWaitsToBeDeletedStaysOffTheString() async throws {
@@ -904,7 +901,6 @@ private func deleting(_ ids: String..., at second: Double = 600) -> UndoToken {
     garden.refresher.hide(deleting("a"))
     // At once, and in every pass. Nobody had to read anything for it.
     for state in [garden.refresher.current(orcaIsRunning: true), await garden.pass()] {
-        #expect(state?.threads.count(where: { $0.state == "needsYou" }) == 0)
         #expect(state?.threads.map(\.state) == ["resting", "resting"])
         #expect(state?.threads.flatMap(\.sessions).map(\.id).sorted() == ["b", "c"])
     }
@@ -916,22 +912,15 @@ private func deleting(_ ids: String..., at second: Double = 600) -> UndoToken {
     #expect(garden.refresher.current(orcaIsRunning: true)?.threads.flatMap(\.sessions).contains { $0.id == "a" } == true)
 }
 
-@Test func aThreadWithNothingLeftGoesToo() async throws {
-    let garden = try Garden()
-    try garden.open(1, "a")
-    try garden.write("a", (0, true, "Dig"), (5, false, asks))
-    _ = await garden.pass()
-    garden.refresher.hide(deleting("a"))
-    #expect(garden.refresher.current(orcaIsRunning: true)?.threads.isEmpty == true)
-    #expect(garden.refresher.current(orcaIsRunning: true)?.projects.isEmpty == true)
-}
-
 @Test func aDeletedSessionNeverFlashesBackBeforeThePassThatKnows() async throws {
     let garden = try Garden()
     try garden.open(1, "a")
     try garden.write("a", (0, true, "Dig"), (5, false, asks))
     _ = await garden.pass()
     garden.refresher.hide(deleting("a"))
+    let hidden = try #require(garden.refresher.current(orcaIsRunning: true))
+    #expect(hidden.threads.isEmpty)
+    #expect(hidden.projects.isEmpty)
     try garden.memory.change { $0.deletedAt["a"] = start.addingTimeInterval(600) }
     #expect(garden.refresher.current(orcaIsRunning: true)?.threads.isEmpty == true)
     garden.set { $0.works = false }
@@ -961,26 +950,17 @@ private func deleting(_ ids: String..., at second: Double = 600) -> UndoToken {
     try garden.open(1, "a")
     try garden.write("a", (0, true, "Dig"), (5, false, asks))
     #expect(await garden.pass()?.threads.count(where: { $0.state == "needsYou" }) == 1)
+    let answeredAt = garden.orca.desk.withLock { $0.now }
     garden.refresher.answered("a", askID: "a-5")
     let state = try #require(await garden.pass())
     #expect(state.threads.count(where: { $0.state == "needsYou" }) == 0)
-    #expect(state.threads.first?.sessions.first?.state == "running")
-    #expect(state.threads.first?.sessions.first?.ask == nil)
+    let session = try #require(state.threads.first?.sessions.first)
+    #expect(session.state == "running")
+    #expect(session.ask == nil)
+    #expect(session.since == answeredAt.timeIntervalSince1970)
     // A new reply is shown at once, also one that came so fast that Claude was never seen busy.
     try garden.write("a", (620, true, "Plant it"), (621, false, asks))
     #expect(await garden.pass()?.threads.count(where: { $0.state == "needsYou" }) == 1)
-}
-
-@Test func anAnsweredSessionWorksSinceTheAnswer() async throws {
-    let garden = try Garden()
-    try garden.open(1, "a")
-    try garden.write("a", (0, true, "Dig"), (5, false, asks))
-    _ = await garden.pass()
-    let answeredAt = garden.orca.desk.withLock { $0.now }
-    garden.refresher.answered("a", askID: "a-5")
-    let session = try #require(await garden.pass()?.threads.first?.sessions.first)
-    #expect(session.state == "running")
-    #expect(session.since == answeredAt.timeIntervalSince1970)
 }
 
 @Test func anAnswerThatNothingCameOfDoesNotHideTheQuestionForGood() async throws {

@@ -58,7 +58,8 @@ window.tracker = (() => {
   const rect = node => node.getBoundingClientRect();
   const distance = (a,b) => a && b ? Math.hypot(a.x-b.x,a.y-b.y) : Infinity;
   const rank = s => ({needsYou:0, running:1}[s.state] ?? 2);
-  const threadsFor = name => state.threads.filter(t => t.project === name && shown(t)).sort((a,b) => rank(shown(a))-rank(shown(b)));
+  const threadsFor = name => state.threads.filter(t => t.project === name)
+    .map(t => ({key:t.key,session:shown(t)})).filter(t => t.session);
   function isHeld() { return overRow || !!fan || !!finder || shape.isPulled; }
 
   let finder, query, rows, entered, marked;
@@ -122,9 +123,12 @@ window.tracker = (() => {
   function list(expanded=false) {
     const place = expanded ? rows.scrollTop : 0, kept = expanded && marked?.dataset.thread;
     const search = searched(), first = ['needs','works','','old'];
-    const found = state.threads.map(t => ({t,is:status(shown(t) ?? t.sessions.at(-1))}))
-      .filter(({t}) => ((shown(t) ?? t.sessions.at(-1)).title+' '+t.project).toLowerCase().includes(search))
-      .sort((a,b) => first.indexOf(a.is)-first.indexOf(b.is));
+    const found = [];
+    for (const t of state.threads) {
+      const s = shown(t) ?? t.sessions.at(-1);
+      if ((s.title+' '+t.project).toLowerCase().includes(search)) found.push({t,is:status(s)});
+    }
+    found.sort((a,b) => first.indexOf(a.is)-first.indexOf(b.is));
     const count = found.filter(({is}) => is === 'old').length;
     rows.replaceChildren();
     let before;
@@ -167,7 +171,7 @@ window.tracker = (() => {
     rows?.classList.toggle('cut',rows.scrollTop+rows.clientHeight < rows.scrollHeight-4);
   }
 
-  function refreshRows() {
+  function refreshRows(open) {
     const threads = new Map(state.threads.map(t => [t.key,t]));
     for (const row of rows.querySelectorAll('.rw')) {
       const t = threads.get(row.dataset.thread);
@@ -177,7 +181,7 @@ window.tracker = (() => {
         target(row,null);
         continue;
       }
-      const s = shown(t) ?? t.sessions.at(-1), is = status(s);
+      const s = open.get(t.project)?.get(t.key) ?? t.sessions.at(-1), is = status(s);
       target(row,JSON.stringify([s.id,s.open,s.app]));
       row.removal = removal(t,s);
       row.disabled = !s.open && !s.canReopen;
@@ -199,7 +203,7 @@ window.tracker = (() => {
     const x = middle(name), direction = project ? Math.sign(x-middle(project.name)) : 0;
     closeCard(direction);
     project = state.projects.find(p => p.name === name);
-    order = threads.map(t => t.key);
+    order = threads.sort((a,b) => rank(a.session)-rank(b.session)).map(t => t.key);
     if (preferred) order = [preferred,...order.filter(key => key !== preferred)];
     fan = make('div','fan');
     fan.onscroll = () => {
@@ -470,7 +474,7 @@ window.tracker = (() => {
       closeFind();
       overRow = false;
       draw();
-      if (!threadsFor(item.project).some(t => t.key === item.key && shown(t).id === item.session.id)) {
+      if (!threadsFor(item.project).some(t => t.key === item.key && t.session.id === item.session.id)) {
         failure(item.session.id,'That session moved. Open it to check.');
         return draw();
       }
@@ -820,8 +824,7 @@ window.tracker = (() => {
     if (!fan) return;
     const r = shape.goal();
     if (x>=r.left-8 && x<=r.right+8 && y>=r.top-8 && y<=r.bottom+8 || isOnNote()) {
-      clearTimeout(closing);
-      closing = null;
+      keepOpen();
     } else closing ||= setTimeout(() => { closeCard(); draw(); },350);
   }
 
@@ -914,7 +917,7 @@ window.tracker = (() => {
     drawFew(row,waiting);
     find.ariaExpanded = String(!!finder);
     if (fan) drawCard();
-    if (finder) refreshRows();
+    if (finder) refreshRows(open);
     size(news);
   }
 

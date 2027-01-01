@@ -34,9 +34,11 @@ private func only(_ facts: Facts, _ live: Live? = nil, saved: Saved = Saved()) t
         page([facts("a")], [Live(sessionID: "a", status: .busy, spot: .app(place), project: "allotment")], appIcons: icons).threads[0].sessions[0]
     }
     let inZed = OtherApp(app: URL(filePath: zed))
-    #expect(row(inZed, icons: ["a": "0a1b.png"]).app == "Zed")
-    #expect(row(inZed, icons: ["a": "0a1b.png"]).appIcon == "tracker://p/0a1b.png")
-    #expect(row(inZed, icons: [:]).app == "Zed" && row(inZed, icons: [:]).appIcon == nil)
+    let withIcon = row(inZed, icons: ["a": "0a1b.png"])
+    #expect(withIcon.app == "Zed")
+    #expect(withIcon.appIcon == "tracker://p/0a1b.png")
+    let withoutIcon = row(inZed, icons: [:])
+    #expect(withoutIcon.app == "Zed" && withoutIcon.appIcon == nil)
     #expect(row(OtherApp(app: nil), icons: ["a": "0a1b.png"]).appIcon == nil)
     let inOrca = page([facts("a")], [live("a")], appIcons: ["a": "0a1b.png"]).threads[0].sessions[0]
     #expect(inOrca.app == nil && inOrca.appIcon == "tracker://p/0a1b.png", "the page names Orca itself")
@@ -141,16 +143,18 @@ private func only(_ facts: Facts, _ live: Live? = nil, saved: Saved = Saved()) t
 }
 
 @Test func aClosedSessionCanReopenOnlyWhileItsFolderExists() throws {
-    #expect(try only(facts("a", cwd: middle)).canReopen)
-    #expect(try !only(facts("a", cwd: "/gone/for/good")).canReopen)
+    let existing = try only(facts("a", cwd: middle))
+    #expect(existing.canReopen)
+    #expect(existing.problem == nil)
+    let missing = try only(facts("a", cwd: "/gone/for/good"))
+    #expect(!missing.canReopen)
+    #expect(missing.problem == "Its folder is gone")
     #expect(try !only(facts("a", cwd: aFile)).canReopen)
     #expect(try only(facts("a", cwd: "/gone/for/good"), live("a")).canReopen)
-    #expect(try only(facts("a", cwd: "/gone/for/good")).problem == "Its folder is gone")
     #expect(page([facts("a", cwd: middle)], worktree: String(middle.dropLast())).threads[0].sessions[0].canReopen)
     let homeless = page([facts("a", cwd: middle)], saved: Saved(worktree: ["a": "tree"]), worktree: String(middle.dropLast())).threads[0].sessions[0]
     #expect(!homeless.canReopen)
     #expect(homeless.problem == "Orca has no workspace for it")
-    #expect(try only(facts("a", cwd: middle)).problem == nil)
 }
 
 @Test func withoutASessionItsThreadHasTheStateOfTheRest() {

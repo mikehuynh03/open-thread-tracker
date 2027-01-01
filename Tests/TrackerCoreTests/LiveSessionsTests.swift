@@ -3,7 +3,7 @@ import Synchronization
 import Testing
 @testable import TrackerCore
 
-private struct FixtureOrca: Orca {
+private struct FixtureOrca: ReadOnlyOrca {
     var active = "aaaa0001::/Users/sample/Work/garden"
     var statusKey = "tab-1:leaf-1"
     func worktrees() throws -> [OrcaWorktree] {
@@ -23,14 +23,6 @@ private struct FixtureOrca: Orca {
                    OrcaTab(worktreeID: "folder:bbbb0002", id: "tab-3", title: nil, activeLeafID: "leaf-4", isActive: true),
                    OrcaTab(worktreeID: pond, id: "tab-5", title: "pond", activeLeafID: "leaf-5", isActive: true)])
     }
-    func screen(_ terminal: String) throws -> OrcaScreen { fatalError() }
-    func show(_ terminal: String) throws { fatalError() }
-    func send(_ text: String, to terminal: String) throws -> SendResult { fatalError() }
-    func close(_ terminal: String) throws { fatalError() }
-    func create(worktree: String, command: String, title: String) throws -> String { fatalError() }
-    func browserTabs() throws -> [OrcaBrowserTab] { fatalError() }
-    func show(browserTab id: String, in worktree: String) throws { fatalError() }
-    func createBrowserTab(_ url: String, in worktree: String) throws { fatalError() }
 }
 
 private struct Running {
@@ -65,7 +57,7 @@ private func written(_ second: Int) -> String {
 private func live(_ running: [Running], orca: FixtureOrca? = FixtureOrca(), unreadable: [Int32] = [], t3: [String: T3Thread] = [:]) throws -> [Live] {
     let folder = FileManager.default.temporaryDirectory.appending(path: "tracker-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    for one in running {
+    for one in running where !unreadable.contains(one.pid) {
         var row: [String: Any] = ["pid": one.pid, "sessionId": "session-\(one.pid)", "status": one.status, "kind": one.kind, "entrypoint": one.entrypoint,
                                   "cwd": "/Users/sample/Work/garden", "procStart": written(one.startInFile ?? one.start), "peerFeatures": ["x"]]
         row["waitingFor"] = one.waitingFor
@@ -200,8 +192,9 @@ private func thread(_ name: String, isOpen: Bool = true) -> T3Thread {
 
 @Test func sessionFollowsItsPaneToANewTab() throws {
     // The process keeps the key it started with.
-    #expect(try live([Running(pid: 11, pane: "tab-old:leaf-1")]) == live([Running(pid: 11, pane: "tab-1:leaf-1")]))
-    #expect(try live([Running(pid: 11, pane: "tab-old:leaf-1")]).first?.orca?.paneKey == "tab-1:leaf-1")
+    let moved = try live([Running(pid: 11, pane: "tab-old:leaf-1")])
+    #expect(try moved == live([Running(pid: 11, pane: "tab-1:leaf-1")]))
+    #expect(moved.first?.orca?.paneKey == "tab-1:leaf-1")
     var orca = FixtureOrca()
     orca.statusKey = "tab-old:leaf-1"
     #expect(try live([Running(pid: 11, pane: "tab-old:leaf-1")], orca: orca).first?.statusLine == "Bed is ready")

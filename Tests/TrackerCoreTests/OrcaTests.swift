@@ -1,9 +1,22 @@
-// The stand-ins are shell scripts. `aCommandRunsOnWindows` checks what is different there.
-#if !os(Windows)
 import Foundation
 import Testing
 import TrackerCore
 
+protocol ReadOnlyOrca: Orca {}
+
+extension ReadOnlyOrca {
+    func screen(_ terminal: String) throws -> OrcaScreen { fatalError() }
+    func show(_ terminal: String) throws { fatalError() }
+    func send(_ text: String, to terminal: String) throws -> SendResult { fatalError() }
+    func close(_ terminal: String) throws { fatalError() }
+    func create(worktree: String, command: String, title: String) throws -> String { fatalError() }
+    func browserTabs() throws -> [OrcaBrowserTab] { fatalError() }
+    func show(browserTab id: String, in worktree: String) throws { fatalError() }
+    func createBrowserTab(_ url: String, in worktree: String) throws { fatalError() }
+}
+
+// The stand-ins are shell scripts. `aCommandRunsOnWindows` checks what is different there.
+#if !os(Windows)
 /// A stand-in for the `orca` command: prints a fixture and writes down its arguments, one per line.
 private struct FakeCommand {
     let path: String
