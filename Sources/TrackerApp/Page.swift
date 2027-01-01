@@ -14,7 +14,12 @@ enum PageMessage {
     case undo(action: Int)
     /// What a right-click was on, or nil when its menu should close.
     case menu(String?)
+    /// How many shortcuts the open card has, and the page's own number for that card.
+    case keys(count: Int, card: Int)
 }
+
+/// Whether a card may open by itself. `later` keeps what is new until the quiet moment is over.
+enum When: String, Encodable { case now, later, never }
 
 /// The web page that draws the row, and the messages both ways.
 @MainActor
@@ -22,7 +27,7 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     let view: WKWebView
     var onMessage: (PageMessage) -> Void = { _ in }
     var onCrash: () -> Void = {}
-    private var isLoaded = false
+    private(set) var isLoaded = false
     private var state: PageState?
     private var tucked = false
     private var held = false
@@ -113,6 +118,20 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         view.evaluateJavaScript("tracker.menuEnded(\(isChosen))")
     }
 
+    /// `fresh` are the sessions that ask something new, longest wait first, and `seen` the ones he has in front of him.
+    func announce(fresh: [String], seen: Set<String>, when: When) {
+        struct News: Encodable {
+            let fresh: [String], seen: Set<String>, when: When
+        }
+        guard isLoaded, let json = try? JSONEncoder().encode(News(fresh: fresh, seen: seen, when: when)) else { return }
+        view.evaluateJavaScript("tracker.announce(\(String(decoding: json, as: UTF8.self)))")
+    }
+
+    /// `card` is the number that came with `keys`.
+    func press(_ n: Int, card: Int) {
+        view.evaluateJavaScript("tracker.press(\(n), \(card))")
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoaded = true
         draw()
@@ -160,6 +179,9 @@ final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             onMessage(.undo(action: action))
         case "menu":
             onMessage(.menu(body["name"] as? String))
+        case "keys":
+            guard let count = body["count"] as? Int, let card = body["card"] as? Int else { return }
+            onMessage(.keys(count: count, card: card))
         default:
             break
         }

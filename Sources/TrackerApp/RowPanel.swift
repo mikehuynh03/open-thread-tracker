@@ -14,6 +14,7 @@ final class RowPanel: NSPanel {
     var onUndo: (_ action: Int) -> Void = { _ in }
     private let page: Page
     private let deleteMenu = NSMenu()
+    private let shortcuts = Shortcuts()
     private var hot: [CGRect] = []
     private static let initialRoom = CGRect(x: 0, y: 0, width: 1, height: 1)
     private var room: CGRect? = initialRoom
@@ -67,9 +68,11 @@ final class RowPanel: NSPanel {
             // The next page knows nothing of this press.
             self?.isPressed = false
             self?.receive(.typing(false))
+            self?.receive(.keys(count: 0, card: 0))
             self?.receive(.hot([]))
             self?.receive(.room(Self.initialRoom))
         }
+        shortcuts.onPress = { [page] in page.press($0, card: $1) }
     }
 
     func start() {
@@ -103,6 +106,10 @@ final class RowPanel: NSPanel {
     func actionEnded(_ action: Int, message: String?) { page.actionEnded(action, message: message) }
 
     func deleteEnded(_ action: Int, notes: [String: String]) { page.deleteEnded(action, notes: notes) }
+
+    var isPageLoaded: Bool { page.isLoaded }
+
+    func announce(fresh: [String], seen: Set<String>, when: When) { page.announce(fresh: fresh, seen: seen, when: when) }
 
     func tuck(_ on: Bool) {
         tucked = on
@@ -175,6 +182,8 @@ final class RowPanel: NSPanel {
             showMenu(of: name)
         case .menu(nil):
             deleteMenu.cancelTracking()
+        case .keys(let count, let card):
+            shortcuts.take(count, for: card)
         }
     }
 

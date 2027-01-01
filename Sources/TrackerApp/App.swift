@@ -1,7 +1,10 @@
 import AppKit
+import os
 import ServiceManagement
 import Synchronization
 import TrackerCore
+
+private let log = Logger(subsystem: "io.github.mikehuynh03.open-thread-tracker", category: "popup")
 
 @main
 @MainActor
@@ -42,13 +45,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     })
     private let menuBarItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let tuckItem = NSMenuItem(title: "", action: #selector(switchTucked), keyEquivalent: "")
+    private let cardsItem = NSMenuItem(title: "Open a card when a session asks", action: #selector(switchCards), keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "", action: #selector(switchLogin), keyEquivalent: "")
     private var isTucked = false
+    private var opensCards = true
     /// By the page's number. They stay here after their end, for an Undo that comes just then.
     private var deletes: [Int: UndoToken] = [:]
     private var isActing = false { didSet { panel.hold(isActing) } }
     private var passIsDue = false
     private var pause: Task<Void, Never>?
+    private var isAsking = false
+    private var isLateLogged = false
+    /// Why cards wait at the moment.
+    private var quiet: Quiet.Reason?
 
     static func main() {
         guard isOnlyCopy(holding: data.appending(path: "running.lock")) else { return }
@@ -61,8 +70,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         menuBarItem.button?.image = NSImage(systemSymbolName: "photo.stack", accessibilityDescription: "Open Thread Tracker")
         let menu = NSMenu()
+        // Or AppKit would enable the two switches before what is saved has been read.
+        menu.autoenablesItems = false
         tuckItem.target = self
         menu.addItem(tuckItem)
+        cardsItem.target = self
+        menu.addItem(cardsItem)
         menu.addItem(.separator())
         if Self.isInstalled {
             loginItem.target = self
@@ -90,16 +103,20 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.onDelete = { [weak self] in self?.delete($0, asked: $1, mayClose: $2, action: $3) }
         panel.onUndo = { [weak self] in self?.undo($0) }
         tuckItem.isEnabled = false
+        cardsItem.isEnabled = false
         Task { await refresh() }
     }
 
     private func refresh() async {
         if Self.fixture == nil, let saved = await Task.detached(operation: { [memory] in try? memory.change() }).value {
             isTucked = saved.tucked
+            opensCards = saved.opensCards
             panel.hang(at: saved.place)
         }
         showTucked()
+        showOpensCards()
         tuckItem.isEnabled = true
+        cardsItem.isEnabled = true
         panel.start()
         if Self.fixture == nil {
             // A pass can hang. The row still has to turn grey in time, also while the right-click menu is open.
@@ -115,7 +132,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 await refresher.pass(orcaIsRunning: orcaIsRunning, orcaIsFront: orcaIsFront)
             }
-            if let state { panel.show(state) }
+            if let state {
+                panel.show(state)
+                if Self.fixture == nil { announce() }
+            }
             let seconds = refresher.pause(isTucked: isTucked)
             pause = Task { try? await Task.sleep(for: .seconds(seconds)) }
             if !passIsDue { await pause?.value }
@@ -124,6 +144,35 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showNow() {
         if let state = refresher.current(orcaIsRunning: orcaIsRunning) { panel.show(state) }
+    }
+
+    /// Beside the loop, so a sound system that hangs holds up the cards and not the row.
+    private func announce() {
+        // Taken all the same, and the page hears of each pass: nothing that asked until now may open a card once the switch is on again.
+        guard opensCards else { return panel.announce(fresh: refresher.takeNews(), seen: [], when: .never) }
+        guard !isAsking else {
+            if !isLateLogged { log.error("no card can open: still asking whether it is quiet") }
+            isLateLogged = true
+            return
+        }
+        isAsking = true
+        let app = NSWorkspace.shared.frontmostApplication?.bundleURL
+        Task {
+            let reason = await Task.detached { Quiet.reason(front: app) }.value
+            (isAsking, isLateLogged) = (false, false)
+            // The page can't hear it now, or he has turned the switch off or gone to another app since, as he can while the sound system hangs.
+            // What is new stays with the refresher then, and the next pass asks again.
+            guard opensCards, panel.isPageLoaded, app == NSWorkspace.shared.frontmostApplication?.bundleURL else { return }
+            if reason != quiet, let reason { log.notice("quiet: \(reason.rawValue, privacy: .public)") }
+            quiet = reason
+            // T3 Code's sessions carry no app of their own, so it is the one that opens such links.
+            let t3 = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "t3code://threads/x")!)
+            let front = FrontApp(app: app, isOrcaInSight: orcaIsInSight, isT3: app != nil && app == t3)
+            // Another pass may have finished while Quiet was away.
+            let fresh = refresher.takeNews()
+            showNow()
+            panel.announce(fresh: fresh, seen: refresher.inSight(front: front), when: reason == nil ? .now : .later)
+        }
     }
 
     private func refreshSoon() {
@@ -176,8 +225,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Not while a tab is on its way: Orca still names the one before it then, which he never saw.
-    /// Nor on another Space, where it can be the active app all the same.
-    private var orcaIsFront: Bool { !isActing && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.orca && panel.isOrcaInSight }
+    private var orcaIsFront: Bool { !isActing && orcaIsInSight }
+
+    /// Not on another Space, where it can be the active app all the same.
+    private var orcaIsInSight: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.orca && panel.isOrcaInSight }
 
     // Not asked by its id: when macOS registers another app, the answer to that can be no app at all for a moment.
     private var orcaIsRunning: Bool {
@@ -197,6 +248,18 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func showTucked() {
         tuckItem.title = isTucked ? "Bring back" : "Tuck away"
         panel.tuck(isTucked)
+    }
+
+    @objc private func switchCards() {
+        opensCards.toggle()
+        showOpensCards()
+        // Now, not at the next pass: the page folds a card that came by itself, and gives its keys back.
+        if !opensCards { announce() }
+        if Self.fixture == nil { settings.async { [memory, opensCards] in _ = try? memory.change { $0.opensCards = opensCards } } }
+    }
+
+    private func showOpensCards() {
+        cardsItem.state = opensCards ? .on : .off
     }
 
     /// He can also change it in System Settings, so it is asked for each time.
