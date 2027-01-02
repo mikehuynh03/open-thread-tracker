@@ -514,6 +514,7 @@ func anAppThatStaysOutOfSightIsNamedAndNothingCountsAsSeen(error: ActionError) a
 
 @Test func anEditorOpensTheCurrentFolderEvenIfTheTranscriptStartedElsewhere() async throws {
     let garden = try Garden(shownOpen: true, place: OtherApp(app: URL(filePath: zed)), hasOrca: false)
+    try garden.run("lingering-orca", pid: 2)
     try Data(#"{"pid":9,"sessionId":"a","kind":"interactive","entrypoint":"cli","cwd":"\#(middle)"}"#.utf8)
         .write(to: garden.sessions.appending(path: "9.json"))
     #expect(await garden.actions.open("a") == nil)
@@ -585,6 +586,7 @@ private let plums = URL(string: "t3code://threads/env-1/plums")!
 
 @Test func aDeletedThreadCannotOpenByAnOldLink() async throws {
     let garden = try Garden(shownOpen: true, place: OtherApp(app: nil, link: plums), hasOrca: false, isInT3: true)
+    try garden.run("lingering-orca", pid: 2)
     try garden.t3.add("a", thread: "plums", used: start)
     #expect(await garden.actions.open("a") == nil)
     #expect(garden.others.calls.withLock { $0 } == ["show T3 Code by \(plums) at \(deep)"])
@@ -1483,6 +1485,7 @@ private extension Garden {
 @Test(arguments: [true, false], ["idle", "shell"])
 func anAnswerOutsideOrcaGoesByTheRoute(hasOrca: Bool, status: String) async throws {
     let garden = try askingInZed(hasOrca: hasOrca)
+    try garden.run("lingering-orca", pid: 2)
     try garden.run("a", pid: 9, status: status)
     #expect(await garden.answer(" Plant\nit ") == nil)
     #expect(garden.routed == ["a at now after r1 | Plant it"])

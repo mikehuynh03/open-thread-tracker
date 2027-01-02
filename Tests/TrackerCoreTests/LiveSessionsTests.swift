@@ -102,7 +102,7 @@ private func live(_ running: [Running], orca: FixtureOrca? = FixtureOrca(), unre
     let zed = Running(pid: 12, pane: "", status: "busy", program: "zed")
     #expect(try live([zed], orca: nil).map(\.status) == [.busy])
     // One in a pane can't be placed then, and must not look closed.
-    #expect(throws: LiveSessionsError.noOrca) { try live([zed, Running(pid: 11, pane: "tab-1:leaf-1")], orca: nil) }
+    #expect(try live([zed, Running(pid: 11, pane: "tab-1:leaf-1")], orca: nil).map(\.otherApp?.name) == ["Zed"])
 }
 
 @Test func onlyWarpItselfGivesALinkToThePane() throws {
