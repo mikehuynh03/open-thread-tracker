@@ -82,8 +82,6 @@ public actor Refresher {
         let targets: [String: String]
         /// Of the sessions that aren't Claude's.
         let otherFacts: [Facts]
-        /// Whether a Claude runs in Orca. No other agent there turns the row grey.
-        let needsOrca: Bool
         /// Days turn, and old threads leave, without anything else changing.
         let minute: Int
     }
@@ -117,8 +115,7 @@ public actor Refresher {
         var triedAt: Double?
         var hasFailed = false
         var isGrey = false
-        /// Whether a session runs in Orca. Without one, an Orca that is closed or missing changes nothing.
-        var needsOrca = false
+        var orcaIDs: Set<String> = []
         var files: [String: [URL]] = [:]
         var answered: [String: (askID: String, at: Date)] = [:]
         /// When he deleted each session that is off the row while its tab may still be open.
@@ -156,12 +153,12 @@ public actor Refresher {
         shown.withLock { $0.triedAt = $0.triedAt ?? start }
         do {
             let state = try read(orcaIsRunning: orcaIsRunning, orcaIsFront: orcaIsFront)
-            let needsOrca = inputs?.needsOrca ?? false
+            let orcaIDs = Set((inputs?.live ?? []).compactMap { $0.orca == nil ? nil : $0.sessionID })
             let deletedAt = inputs?.saved.deletedAt ?? [:]
             let (wasGrey, threads) = shown.withLock { shown in
                 let wasGrey = shown.isGrey
                 (shown.state, shown.lastGood, shown.triedAt, shown.hasFailed, shown.isGrey) = (state, uptime(), nil, false, false)
-                shown.needsOrca = needsOrca
+                shown.orcaIDs = orcaIDs
                 // This state already leaves out the ones whose delete is saved.
                 shown.hidden = shown.hidden.filter { deletedAt[$0.key] != $0.value }
                 return (wasGrey, shown.threads)
@@ -170,9 +167,6 @@ public actor Refresher {
             if wasGrey { questions.forget() }
             let new = questions.look(at: threads)
             shown.withLock { shown in shown.news += new.filter { !shown.news.contains($0) } }
-        } catch LiveSessionsError.noOrca {
-            lookedAt = nil
-            shown.withLock { ($0.triedAt, $0.hasFailed, $0.needsOrca) = (nil, false, true) }
         } catch {
             lookedAt = nil
             shown.withLock { $0.hasFailed = true }
@@ -196,16 +190,18 @@ public actor Refresher {
             // The first pass reads everything there is. A later one gets as long as one orca command may take, also after the longer pause of a tucked row.
             let isSlow = !shown.hasFailed && now - (shown.triedAt ?? shown.lastGood) < 5
             let isLate = now - shown.lastGood >= (shown.state == nil ? 15 : 8) && !isSlow
-            // Once grey it stays grey until a good read. An Orca that has just started doesn't bring the old states back.
-            let isOrcaGone = shown.needsOrca && !orcaIsRunning
-            if !shown.isGrey, isOrcaGone || isLate {
+            if !shown.isGrey, isLate {
                 shown.isGrey = true
                 let (good, tried) = (now - shown.lastGood, now - (shown.triedAt ?? now))
-                log.error("grey: \(isOrcaGone ? "Orca isn't running" : "no good pass"), \(String(format: "%.1f", good)) s since the last good one, trying for \(String(format: "%.1f", tried)) s")
+                log.error("grey: no good pass, \(String(format: "%.1f", good)) s since the last good one, trying for \(String(format: "%.1f", tried)) s")
             }
-            let state = shown.state?.without(Set(shown.hidden.keys))
+            // Orca can quit between passes. Its old panes are no longer actionable.
+            var hidden = Set(shown.hidden.keys)
+            if !orcaIsRunning { hidden.formUnion(shown.orcaIDs) }
+            var state = shown.state?.without(hidden)
+            if !orcaIsRunning { state?.here = nil }
             guard shown.isGrey else { return state }
-            return PageState(problem: shown.needsOrca || orcaIsRunning ? "Can't read Orca" : "Can't read Claude", projects: state?.projects ?? [], here: nil, threads: state?.threads ?? [])
+            return PageState(problem: orcaIsRunning ? "Can't read Orca" : "Can't read Claude", projects: state?.projects ?? [], here: nil, threads: state?.threads ?? [])
         }
     }
 
@@ -279,7 +275,6 @@ public actor Refresher {
         if !t3.isEmpty {
             for index in facts.indices where t3[facts[index].sessionID] != nil { facts[index].isInT3 = true }
         }
-        let needsOrca = live.contains { $0.orca != nil }
         let others = agents?.look(orca: orca, taken: Set(live.compactMap { $0.orca.map { leaf($0.paneKey) } }), now: now, forAction: false) ?? AgentsFound()
         live += others.live
         facts += others.facts
@@ -314,7 +309,7 @@ public actor Refresher {
         }
 
         let inputs = Inputs(live: live, worktrees: worktrees, hasOrca: orcaIsRunning, saved: saved, untold: untold, openPages: lavishPages.open(), t3: t3,
-                            targets: targets.ready(among: live), otherFacts: others.facts, needsOrca: needsOrca, minute: Int(now.timeIntervalSince1970 / 60))
+                            targets: targets.ready(among: live), otherFacts: others.facts, minute: Int(now.timeIntervalSince1970 / 60))
         if inputs == self.inputs, var state = shown.withLock({ $0.state }) {
             // The settings and icon files can change independently of the sessions.
             state.projects = makeProjects(for: shown.withLock { $0.threads })

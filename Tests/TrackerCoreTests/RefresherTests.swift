@@ -496,18 +496,30 @@ private let asks = "Done.\\n\\nFor you: Plant it? (Plant it / Wait)"
     #expect(await garden.pass(orcaIsRunning: false, after: 61 * 86400)?.threads.count == 1)
 }
 
-@Test func orcaNotRunningIsGreyAtOnceAndAsksOrcaNothing() async throws {
+private extension PageState {
+    func session(_ id: String) -> PageState.Session? { threads.flatMap(\.sessions).first { $0.id == id } }
+}
+
+@Test func quittingOrcaKeepsT3AndOtherEditorsAvailableWhileAnOrcaProcessLingers() async throws {
     let garden = try Garden()
     try garden.open(1, "a")
-    #expect(await garden.pass(orcaIsRunning: false)?.problem == "Can't read Orca")
     try garden.write("a", (0, true, "Dig"), (5, false, asks))
-    #expect(await garden.pass()?.problem == nil)
+    try garden.t3.add("b", used: start)
+    try garden.write("b", entrypoint: "t3-code", (0, true, "Rake"), (5, false, asks))
+    try garden.open(9, "c")
+    try garden.write("c", (0, true, "Water"), (5, false, asks))
+    let both = try #require(await garden.pass())
+    #expect(both.session("a")?.open == true && both.session("b")?.open == true)
     let calls = garden.orca.desk.withLock { $0.calls }
-    #expect(await garden.pass(orcaIsRunning: false)?.problem == "Can't read Orca")
+    let immediate = try #require(garden.refresher.current(orcaIsRunning: false))
+    let refreshed = try #require(await garden.pass(orcaIsRunning: false, after: 10))
+    for state in [immediate, refreshed] {
+        #expect(state.problem == nil && state.session("a") == nil)
+        #expect(state.session("b")?.app == "T3 Code" && state.session("b")?.open == true)
+        #expect(state.session("c")?.app == "Zed" && state.session("c")?.open == true)
+    }
     #expect(garden.orca.desk.withLock { $0.calls } == calls)
-    // Running again but not answering yet: the old states stay away.
-    garden.set { $0.works = false }
-    #expect(await garden.pass()?.problem == "Can't read Orca")
+    #expect(await garden.pass()?.session("a")?.open == true)
 }
 
 @Test func beforeTheFirstGoodPassThereIsNothingToShow() async throws {
@@ -717,7 +729,6 @@ private func remembered(_ ids: String...) -> Saved {
     garden.orca.hang(false)
     #expect(await hanging.value == good)
     #expect(refresher.current(orcaIsRunning: true) == good)
-    #expect(refresher.current(orcaIsRunning: false)?.problem == "Can't read Orca")
 }
 
 @Test func anActionCanAskForTheThreadAsItWasShown() async throws {

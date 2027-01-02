@@ -99,7 +99,7 @@ public func liveSessions(orca: (any Orca)?, claudeSessionsFolder: URL, t3: [Stri
                          onUnsure: (Int32, String?, any Error) throws -> Void = { throw $2 }) throws
     -> (live: [Live], worktrees: [OrcaWorktree], running: [Int32: String], closedInT3: Set<String>) {
     let (claims, running, others, inT3, threads, closedInT3) = try readSessions(in: claudeSessionsFolder, t3: t3, now: now, process: process, onUnsure: onUnsure)
-    if orca == nil, !claims.isEmpty { throw LiveSessionsError.noOrca }
+    // After Orca quits, its processes can linger. Keep them in running without assigning a pane.
     // Without a session in Orca nothing depends on it but some names.
     let worktrees = claims.isEmpty ? (try? orca?.worktrees()) ?? [] : try orca?.worktrees() ?? []
     let terminals = claims.isEmpty ? nil : try orca?.terminals()
