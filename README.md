@@ -45,7 +45,7 @@ cd open-thread-tracker
 bash scripts/bundle.sh --install
 ```
 
-This builds the app on your Mac, puts it in `~/Applications` and starts it. If you keep projects in Documents, Desktop or Downloads, macOS asks whether the tracker may read files there. It needs that for project names and icons. Answer the question soon, because other apps can hang on those folders while it is open. To have it start by itself, click its icon in the menu bar and pick Start at login.
+This builds the app on your Mac, puts it in `~/Applications`, stops running copies of Open Thread Tracker and starts the installed build. If you keep projects in Documents, Desktop or Downloads, macOS asks whether the tracker may read files there. It needs that for project names and icons. Answer the question soon, because other apps can hang on those folders while it is open. To have it start by itself, click its icon in the menu bar and pick Start at login.
 
 To revisit setup, run `bash scripts/setup.sh`. You can also connect an editor individually. Reload its windows once after connecting. You can also give the path to the editor's `.app`.
 
@@ -156,6 +156,12 @@ Without a question line, the red dot still appears when Claude waits at a menu s
 - Removing a card gives you eight seconds to undo. Only Orca panes can be closed, with confirmation for work in progress. In other apps the session keeps running and can reappear after your next message.
 
 [Lavish](https://www.npmjs.com/package/lavish-axi) is optional. The tracker reads project settings and page status in `~/.lavish-axi`. When it recognizes an active page for a thread, a button opens the session and the page together. Starting a stopped Lavish server requires `npx` and a local or cached copy of `lavish-axi`.
+
+## Working on the tracker
+
+[Design](DESIGN.md) covers cards and shortcuts. [Architecture](ARCHITECTURE.md) traces a session across platforms. See [past issues](ARCHITECTURE.md#past-issues) and [agent instructions](AGENTS.md) before a fix.
+
+To build without restarting the installed app, run `bash scripts/bundle.sh` on macOS or `node scripts/bundle.mjs` on Linux and Windows. Both write to `build/`.
 
 ## Tests
 

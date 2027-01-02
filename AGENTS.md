@@ -1,6 +1,10 @@
 # Open Thread Tracker
 
-This app tracks Claude Code in Orca, T3 Code, terminals and supported editors. Keep discovery on the same `Facts` and `Live` model. Preserve editor routing and the macOS 15 minimum. Keep the public build independent of private integrations.
+[Build](README.md#working-on-the-tracker) · [Tests](README.md#tests) · [Session and action flow](ARCHITECTURE.md) · [Past issues](ARCHITECTURE.md#past-issues)
+
+Read [DESIGN.md](DESIGN.md) before changing UI, motion or copy. Update the affected guide in the same change. For recurring bugs, link the fix and regression test.
+
+This app tracks Claude Code, Codex, OpenCode and Gemini CLI. Check [compatibility](README.md#compatibility) before changing platform support. Keep discovery on the same `Facts` and `Live` model. Preserve editor routing and the macOS 15 minimum. Keep the public build independent of private integrations.
 
 - Swift decides which actions a card can offer. The web view renders those choices and returns the original session, reply and target identifiers.
 - Recheck ownership and current state before sending, closing or resuming. A cached display or an app label cannot authorize an action. Leave ambiguous sessions alone.
